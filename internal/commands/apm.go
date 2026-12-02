@@ -32,9 +32,8 @@ func init() {
 	apmErrorsCmd.Flags().StringVar(&apmEnv, "env", "production", "Environment")
 	apmErrorsCmd.MarkFlagRequired("service")
 
-	apmDependenciesCmd.Flags().StringVar(&apmService, "service", "", "Service name (required)")
+	apmDependenciesCmd.Flags().StringVar(&apmService, "service", "", "Service name (omit for the dependency map of all services)")
 	apmDependenciesCmd.Flags().StringVar(&apmEnv, "env", "production", "Environment")
-	apmDependenciesCmd.MarkFlagRequired("service")
 }
 
 var apmCmd = &cobra.Command{
@@ -66,12 +65,7 @@ Examples:
 		}
 
 		// Use spans aggregate to get endpoint stats
-		body := spanSearchBody(
-			fmt.Sprintf("service:%s env:%s", apmService, apmEnv),
-			from, to, limitFlag,
-		)
-
-		body = spanAggregateBody(
+		body := spanAggregateBody(
 			fmt.Sprintf("service:%s env:%s", apmService, apmEnv),
 			from, to, "resource_name", limitFlag,
 		)
@@ -124,7 +118,14 @@ Examples:
 
 var apmDependenciesCmd = &cobra.Command{
 	Use:   "dependencies",
-	Short: "List downstream dependencies for a service",
+	Short: "List upstream and downstream dependencies for a service",
+	Long: `List a service's immediate upstream and downstream services
+(GET api/v1/service_dependencies/{service}). Omit --service to get the
+dependency map of every service in --env.
+
+Examples:
+  ddx apm dependencies --service web-1000farmacie
+  ddx apm dependencies --env staging --from 24h`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {
@@ -140,18 +141,28 @@ var apmDependenciesCmd = &cobra.Command{
 			return err
 		}
 
-		params := url.Values{}
-		params.Set("env", apmEnv)
-		params.Set("start", fmt.Sprintf("%d", from))
-		params.Set("end", fmt.Sprintf("%d", to))
-
-		data, err := c.Get(context.Background(), "api/v1/service_dependencies", params)
+		path, params := apmDependenciesRequest(apmService, apmEnv, from, to)
+		data, err := c.Get(context.Background(), path, params)
 		if err != nil {
 			return err
 		}
 
 		return printData("", data)
 	},
+}
+
+// apmDependenciesRequest picks the per-service endpoint when service is set,
+// the global map otherwise. env is required and start/end optional per
+// https://docs.datadoghq.com/api/latest/service-dependencies/get-one-apm-services-dependencies
+func apmDependenciesRequest(service, env string, from, to int64) (string, url.Values) {
+	params := url.Values{}
+	params.Set("env", env)
+	params.Set("start", fmt.Sprintf("%d", from))
+	params.Set("end", fmt.Sprintf("%d", to))
+	if service == "" {
+		return "api/v1/service_dependencies", params
+	}
+	return "api/v1/service_dependencies/" + url.PathEscape(service), params
 }
 
 var apmStatsCmd = &cobra.Command{

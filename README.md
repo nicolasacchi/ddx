@@ -270,6 +270,7 @@ ddx pa timeseries --query "@type:view" --compute "cardinality(@session.id)" --in
 
 ```bash
 ddx traces search --query "service:web status:error" --from 1h
+ddx traces search --query "service:web" --from 15m --custom-attrs "http.*,peer.hostname"   # keep only matching attributes.custom paths
 ddx traces get TRACE_ID
 ddx traces list --service web --from 1h
 ddx traces waterfall TRACE_ID                                         # full span tree, indented on TTY
@@ -500,7 +501,7 @@ ddx usage billing-dimensions                                          # dimensio
 ddx overview --from 1h
 ```
 
-Fetches monitors in alert, active incidents, top error tracking issues, and error log count in parallel.
+Fetches monitors in alert, active incidents, top error tracking issues (count capped at 5 client-side), and error log count in parallel.
 
 ### `config` — Configuration
 

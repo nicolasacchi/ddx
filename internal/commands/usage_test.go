@@ -331,3 +331,13 @@ func TestUsagecostCountItems(t *testing.T) {
 		})
 	}
 }
+
+func TestUsageSummaryParamsMonthPrecision(t *testing.T) {
+	params, err := usageSummaryParams(1794824430) // mid-November 2026
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := params.Get("start_month"); got != "2026-11" {
+		t.Fatalf("start_month = %q, want 2026-11", got)
+	}
+}
