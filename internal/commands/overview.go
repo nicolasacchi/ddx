@@ -83,19 +83,7 @@ Examples:
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			body := map[string]any{
-				"data": map[string]any{
-					"type": "search_request",
-					"attributes": map[string]any{
-						"query":   "*",
-						"from":    from * 1000,
-						"to":      to * 1000,
-						"limit":   5,
-						"sort":    "-error_count",
-						"persona": "backend",
-					},
-				},
-			}
+			body := overviewErrorsBody(from, to)
 			data, err := c.Post(context.Background(), "api/v2/error-tracking/issues/search", body)
 			if err != nil {
 				mu.Lock()
@@ -105,7 +93,7 @@ Examples:
 			}
 			issues := extractData(data)
 			mu.Lock()
-			result["top_errors"] = jsonLen(issues)
+			result["top_errors"] = overviewTopErrorCount(issues)
 			mu.Unlock()
 		}()
 
@@ -150,4 +138,28 @@ func jsonLen(data json.RawMessage) int {
 		return len(arr)
 	}
 	return 0
+}
+
+// overviewTopErrorsLimit is how many issues the overview reports. The
+// error-tracking search schema has no limit field (it sorts by order_by,
+// default TOTAL_COUNT), so the cap is applied client-side.
+const overviewTopErrorsLimit = 5
+
+// overviewErrorsBody builds the error-tracking issues search body: only the
+// documented fields (query, from, to, persona=BACKEND, order_by=TOTAL_COUNT).
+func overviewErrorsBody(from, to int64) map[string]any {
+	body := irBuildIssueSearchBody("*", from, to, "BACKEND")
+	attrs := body["data"].(map[string]any)["attributes"].(map[string]any)
+	attrs["order_by"] = "TOTAL_COUNT"
+	return body
+}
+
+// overviewTopErrorCount returns the number of issues, capped at
+// overviewTopErrorsLimit.
+func overviewTopErrorCount(issues json.RawMessage) int {
+	n := jsonLen(issues)
+	if n > overviewTopErrorsLimit {
+		return overviewTopErrorsLimit
+	}
+	return n
 }

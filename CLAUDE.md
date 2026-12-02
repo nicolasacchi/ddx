@@ -469,6 +469,7 @@ Alias `product-analytics`. The **unsampled** event store (15-month retention, ra
 
 ```bash
 ddx traces search --query "service:web status:error" --from 1h
+ddx traces search --query "service:web" --from 15m --custom-attrs "http.*,peer.hostname"   # keep only matching attributes.custom dotted paths (* = any run)
 ddx traces get TRACE_ID
 ddx traces list --service web --from 1h
 ddx traces waterfall TRACE_ID
@@ -717,7 +718,9 @@ ddx teams get platform-team --memberships=false
 ### events
 
 ```bash
+ddx events list --from 1h                      # --query defaults to "*"
 ddx events search --query "source:deploy" --from 24h
+ddx events search --query "@monitor_id:123456" --from 30d   # tags and reserved attrs (source, service, status, host) bare, other attrs need @
 ```
 
 ### audit-logs
@@ -772,7 +775,7 @@ ddx cost attribution --month 2026-06 --tags team,env --sort-name infra_host --so
 ### usage
 
 ```bash
-ddx usage summary --from 30d
+ddx usage summary --from 30d   # sends start_month=YYYY-MM (month precision)
 ddx usage hourly --families logs --from 24h
 ddx usage hourly --families apm,rum --from 7d --to now
 ddx usage estimated
@@ -845,7 +848,7 @@ All three of `scorecards`, `investigations`, and `network` were repointed off de
 ddx overview --from 1h
 ```
 
-Parallel fetch: monitors in alert, active incidents, top error tracking issues, error log count.
+Parallel fetch: monitors in alert, active incidents, top error tracking issues (`top_errors` = issue count, capped client-side at 5 because the issues-search schema has no limit field; the request sorts by `order_by=TOTAL_COUNT`, the documented default), error log count.
 
 ### config
 

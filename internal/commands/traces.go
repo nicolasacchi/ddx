@@ -1,9 +1,11 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -26,7 +28,7 @@ func init() {
 	tracesCmd.AddCommand(tracesscalarWaterfallCmd)
 
 	tracesSearchCmd.Flags().StringVar(&tracesQuery, "query", "", "Span search query (e.g., service:web status:error)")
-	tracesSearchCmd.Flags().StringVar(&tracesCustomAttr, "custom-attrs", "", "Comma-separated wildcard patterns for custom attributes")
+	tracesSearchCmd.Flags().StringVar(&tracesCustomAttr, "custom-attrs", "", "Comma-separated wildcard patterns over custom attribute keys (dotted paths under attributes.custom, * matches any run), e.g. \"http.*,peer.hostname\" or \"peer\" (whole subtree); keeps only matching custom attributes")
 	tracesSearchCmd.MarkFlagRequired("query")
 
 	tracesListCmd.Flags().StringVar(&tracesService, "service", "", "Filter by service name")
@@ -72,8 +74,82 @@ Examples:
 			fmt.Fprintln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
 		}
 
-		return printData("", extractWithMeta(data, "spans"))
+		return printData("", filterSpanCustomAttrs(extractWithMeta(data, "spans"), tracesCustomAttr))
 	},
+}
+
+// customAttrMatcher compiles comma-separated wildcard patterns ("*" matches
+// any run of characters, dots included) into one anchored regexp. Returns nil
+// when no pattern is given.
+func customAttrMatcher(patterns string) *regexp.Regexp {
+	var alts []string
+	for _, p := range strings.Split(patterns, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		alts = append(alts, strings.ReplaceAll(regexp.QuoteMeta(p), `\*`, ".*"))
+	}
+	if len(alts) == 0 {
+		return nil
+	}
+	return regexp.MustCompile("^(?:" + strings.Join(alts, "|") + ")$")
+}
+
+// pruneCustomAttrs returns the subtree of m whose dotted paths match re: a
+// matching object path ("peer") keeps its whole subtree, otherwise matching
+// leaves are kept. Returns an empty map when nothing matches.
+func pruneCustomAttrs(m map[string]any, prefix string, re *regexp.Regexp) map[string]any {
+	out := map[string]any{}
+	for k, v := range m {
+		path := prefix + k
+		if sub, ok := v.(map[string]any); ok {
+			if re.MatchString(path) {
+				out[k] = sub
+				continue
+			}
+			if kept := pruneCustomAttrs(sub, path+".", re); len(kept) > 0 {
+				out[k] = kept
+			}
+			continue
+		}
+		if re.MatchString(path) {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// filterSpanCustomAttrs keeps, for every span, only the attributes.custom
+// entries whose dotted path matches one of the comma-separated wildcard
+// patterns. Empty patterns (or unparsable data) return data unchanged.
+func filterSpanCustomAttrs(data json.RawMessage, patterns string) json.RawMessage {
+	re := customAttrMatcher(patterns)
+	if re == nil {
+		return data
+	}
+	// UseNumber keeps every number's literal (no float64 rounding of large
+	// integers) when the spans are re-encoded.
+	var items []map[string]any
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if dec.Decode(&items) != nil {
+		return data
+	}
+	for _, item := range items {
+		attrs, ok := item["attributes"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if custom, ok := attrs["custom"].(map[string]any); ok {
+			attrs["custom"] = pruneCustomAttrs(custom, "", re)
+		}
+	}
+	out, err := json.Marshal(items)
+	if err != nil {
+		return data
+	}
+	return out
 }
 
 func spanSearchBody(query string, from, to int64, limit int) map[string]any {

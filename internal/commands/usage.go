@@ -69,6 +69,18 @@ var usageCmd = &cobra.Command{
 	Short: "Datadog usage metrics",
 }
 
+// usageSummaryParams builds the api/v1/usage/summary query. start_month is
+// month precision ([YYYY-MM]) per the API reference.
+func usageSummaryParams(from int64) (url.Values, error) {
+	month, err := ucParseMonth(timeToISO(from))
+	if err != nil {
+		return nil, err
+	}
+	params := url.Values{}
+	params.Set("start_month", month)
+	return params, nil
+}
+
 var usageSummaryCmd = &cobra.Command{
 	Use:   "summary",
 	Short: "Get usage summary",
@@ -83,8 +95,10 @@ var usageSummaryCmd = &cobra.Command{
 			return err
 		}
 
-		params := url.Values{}
-		params.Set("start_month", timeToISO(from))
+		params, err := usageSummaryParams(from)
+		if err != nil {
+			return err
+		}
 
 		data, err := c.Get(context.Background(), "api/v1/usage/summary", params)
 		if err != nil {

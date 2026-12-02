@@ -300,3 +300,68 @@ func TestTracesscalarBuildSpanTreeWithOversizedSpanID(t *testing.T) {
 		t.Fatalf("A.Children = %#v, want single child with oversized spanID", a.Children)
 	}
 }
+
+func TestFilterSpanCustomAttrs(t *testing.T) {
+	data := json.RawMessage(`[{"id":"1","attributes":{"service":"web","custom":{
+		"http":{"method":"GET","status_code":"200"},
+		"peer":{"hostname":"redis","db":{"system":"redis"}},
+		"version":"v1"}}}]`)
+
+	t.Run("empty patterns leave data byte-identical", func(t *testing.T) {
+		if got := filterSpanCustomAttrs(data, ""); string(got) != string(data) {
+			t.Fatalf("got %s", got)
+		}
+	})
+
+	run := func(patterns string) map[string]any {
+		var items []map[string]any
+		if err := json.Unmarshal(filterSpanCustomAttrs(data, patterns), &items); err != nil {
+			t.Fatal(err)
+		}
+		attrs := items[0]["attributes"].(map[string]any)
+		if attrs["service"] != "web" {
+			t.Fatalf("non-custom attributes must be kept: %v", attrs)
+		}
+		return attrs["custom"].(map[string]any)
+	}
+
+	t.Run("wildcard keeps subtree", func(t *testing.T) {
+		got := run("http.*")
+		if len(got) != 1 || len(got["http"].(map[string]any)) != 2 {
+			t.Fatalf("got %v", got)
+		}
+	})
+
+	t.Run("exact key and multiple patterns", func(t *testing.T) {
+		got := run("peer.hostname, version")
+		if got["version"] != "v1" || len(got) != 2 {
+			t.Fatalf("got %v", got)
+		}
+		peer := got["peer"].(map[string]any)
+		if len(peer) != 1 || peer["hostname"] != "redis" {
+			t.Fatalf("peer = %v", peer)
+		}
+	})
+
+	t.Run("no match yields empty custom", func(t *testing.T) {
+		if got := run("nope.*"); len(got) != 0 {
+			t.Fatalf("got %v", got)
+		}
+	})
+
+	t.Run("object path keeps whole subtree", func(t *testing.T) {
+		got := run("peer")
+		peer := got["peer"].(map[string]any)
+		if len(got) != 1 || len(peer) != 2 || peer["hostname"] != "redis" {
+			t.Fatalf("got %v", got)
+		}
+	})
+
+	t.Run("large integers keep their literal", func(t *testing.T) {
+		big := json.RawMessage(`[{"attributes":{"duration":9007199254740993,"custom":{"id":9007199254740993,"x":1}}}]`)
+		got := string(filterSpanCustomAttrs(big, "id"))
+		if strings.Count(got, "9007199254740993") != 2 || strings.Contains(got, `"x"`) {
+			t.Fatalf("got %s", got)
+		}
+	})
+}
