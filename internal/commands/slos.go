@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"net/url"
+	"strconv"
 
 	"github.com/spf13/cobra"
 )
@@ -55,7 +56,14 @@ var slosGetCmd = &cobra.Command{
 var slosHistoryCmd = &cobra.Command{
 	Use:   "history <id>",
 	Short: "Get SLO history",
-	Args:  cobra.ExactArgs(1),
+	Long: `Get an SLO's history (SLI, error budget) over the --from/--to window.
+
+Examples:
+  ddx slos history <id> --from 7d
+  ddx slos history <id> --from 30d --jq data.overall.sli_value
+
+Without --from the window is the global default (1h).`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {
@@ -71,9 +79,7 @@ var slosHistoryCmd = &cobra.Command{
 			return err
 		}
 
-		params := url.Values{}
-		params.Set("from_ts", timeToISO(from))
-		params.Set("to_ts", timeToISO(to))
+		params := buildSLOHistoryParams(from, to)
 
 		data, err := c.Get(context.Background(), "api/v1/slo/"+args[0]+"/history", params)
 		if err != nil {
@@ -81,4 +87,13 @@ var slosHistoryCmd = &cobra.Command{
 		}
 		return printData("", data)
 	},
+}
+
+// buildSLOHistoryParams builds the query for GET /api/v1/slo/{id}/history,
+// which requires from_ts/to_ts as int64 epoch seconds (not RFC3339).
+func buildSLOHistoryParams(from, to int64) url.Values {
+	params := url.Values{}
+	params.Set("from_ts", strconv.FormatInt(from, 10))
+	params.Set("to_ts", strconv.FormatInt(to, 10))
+	return params
 }
