@@ -419,6 +419,7 @@ ddx teams get platform-team                                           # by UUID 
 
 ```bash
 ddx events search --query "source:deploy" --from 24h
+ddx events search --query "@monitor_id:123456" --from 30d   # tags and reserved attrs (source, service, status, host) bare, other attrs need @
 ```
 
 ### `audit-logs` — Audit Trail

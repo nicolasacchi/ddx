@@ -42,7 +42,11 @@ var eventsSearchCmd = &cobra.Command{
 
 Examples:
   ddx events search --query "source:nagios" --from 24h
-  ddx events search --query "env:prod" --from 7d`,
+  ddx events search --query "env:prod" --from 7d
+  ddx events search --query "@monitor_id:123456" --from 30d
+
+Tags and reserved attributes (source, service, status, host) are bare;
+other event attributes need the @ prefix (@monitor_id:123456).`,
 	RunE: runEventsSearch,
 }
 
