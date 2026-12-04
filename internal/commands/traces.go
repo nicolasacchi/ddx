@@ -64,7 +64,7 @@ Examples:
 		}
 
 		body := spanSearchBody(tracesQuery, from, to, limitFlag)
-		data, err := c.Post(context.Background(), "api/v2/spans/events/search", body)
+		data, err := c.PostRead(context.Background(), "api/v2/spans/events/search", body)
 		if err != nil {
 			return err
 		}
@@ -195,7 +195,7 @@ var tracesListCmd = &cobra.Command{
 		}
 
 		body := spanSearchBody(q, from, to, limitFlag)
-		data, err := c.Post(context.Background(), "api/v2/spans/events/search", body)
+		data, err := c.PostRead(context.Background(), "api/v2/spans/events/search", body)
 		if err != nil {
 			return err
 		}
@@ -226,7 +226,7 @@ Examples:
 		from, _ := parseTimeValue("48h")
 		to, _ := parseTimeValue("now")
 		body := spanSearchBody(fmt.Sprintf("trace_id:%s", args[0]), from, to, 200)
-		data, err := c.Post(context.Background(), "api/v2/spans/events/search", body)
+		data, err := c.PostRead(context.Background(), "api/v2/spans/events/search", body)
 		if err != nil {
 			return err
 		}

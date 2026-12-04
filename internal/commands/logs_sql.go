@@ -136,7 +136,7 @@ WHERE translation:
 			body["options"] = map[string]any{"extra_columns": cols}
 		}
 
-		data, err := c.Post(context.Background(), "api/v2/logs/analytics/aggregate", body)
+		data, err := c.PostRead(context.Background(), "api/v2/logs/analytics/aggregate", body)
 		if err != nil {
 			return err
 		}

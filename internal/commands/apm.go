@@ -70,7 +70,7 @@ Examples:
 			from, to, "resource_name", limitFlag,
 		)
 
-		data, err := c.Post(context.Background(), "api/v2/spans/analytics/aggregate", body)
+		data, err := c.PostRead(context.Background(), "api/v2/spans/analytics/aggregate", body)
 		if err != nil {
 			return err
 		}
@@ -107,7 +107,7 @@ Examples:
 			from, to, "resource_name", limitFlag,
 		)
 
-		data, err := c.Post(context.Background(), "api/v2/spans/analytics/aggregate", body)
+		data, err := c.PostRead(context.Background(), "api/v2/spans/analytics/aggregate", body)
 		if err != nil {
 			return err
 		}
@@ -215,7 +215,7 @@ Examples:
 			},
 		}
 
-		data, err := c.Post(context.Background(), "api/v2/spans/analytics/aggregate", body)
+		data, err := c.PostRead(context.Background(), "api/v2/spans/analytics/aggregate", body)
 		if err != nil {
 			return err
 		}

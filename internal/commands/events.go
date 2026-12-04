@@ -73,12 +73,12 @@ func runEventsSearch(cmd *cobra.Command, args []string) error {
 	}
 	body := eventsSearchBody(query, eventsSort, from, to, limitFlag)
 
-	data, err := c.Post(context.Background(), "api/v2/events/search", body)
+	data, err := c.PostRead(context.Background(), "api/v2/events/search", body)
 	if err != nil {
 		return err
 	}
 
-	return printData("", extractData(data))
+	return printData("", extractWithMeta(data, "events"))
 }
 
 func eventsSearchBody(query, sort string, from, to int64, limit int) map[string]any {

@@ -89,7 +89,7 @@ Examples:
 
 		body := tracesscalarBuildRequestBody(queries, formulas, reducer, from*1000, to*1000)
 
-		data, err := c.Post(context.Background(), "api/v2/query/scalar", body)
+		data, err := c.PostRead(context.Background(), "api/v2/query/scalar", body)
 		if err != nil {
 			return err
 		}

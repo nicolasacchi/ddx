@@ -3,6 +3,7 @@ package commands
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 )
@@ -44,14 +45,25 @@ func flattenV2Items(data json.RawMessage) json.RawMessage {
 	return out
 }
 
-// extractWithMeta unwraps {"data": [...], "meta": {...}} and prints total count to stderr.
+// extractWithMeta unwraps {"data": [...], "meta": {...}} and reports on stderr:
+// the total count when the API gives one, and a truncation hint when the page
+// is full and meta.page.after says more results exist.
 func extractWithMeta(raw json.RawMessage, cmd string) json.RawMessage {
+	return extractWithMetaTo(os.Stderr, raw, cmd, limitFlag)
+}
+
+// hasAggregateCmd lists the extractWithMeta labels that have a sibling
+// "<label> aggregate" command to suggest in the truncation hint.
+var hasAggregateCmd = map[string]bool{"logs": true, "rum": true}
+
+func extractWithMetaTo(w io.Writer, raw json.RawMessage, cmd string, limit int) json.RawMessage {
 	var wrapper struct {
 		Data json.RawMessage `json:"data"`
 		Meta struct {
 			Page struct {
-				TotalCount    int `json:"total_count"`
-				TotalFiltered int `json:"total_filtered_count"`
+				TotalCount    int    `json:"total_count"`
+				TotalFiltered int    `json:"total_filtered_count"`
+				After         string `json:"after"`
 			} `json:"page"`
 		} `json:"meta"`
 	}
@@ -61,7 +73,17 @@ func extractWithMeta(raw json.RawMessage, cmd string) json.RawMessage {
 			total = wrapper.Meta.Page.TotalFiltered
 		}
 		if total > 0 {
-			fmt.Fprintf(os.Stderr, "%s: %d total results\n", cmd, total)
+			fmt.Fprintf(w, "%s: %d total results\n", cmd, total)
+		}
+		if wrapper.Meta.Page.After != "" && limit > 0 {
+			var rows []json.RawMessage
+			if json.Unmarshal(wrapper.Data, &rows) == nil && len(rows) == limit {
+				if hasAggregateCmd[cmd] {
+					fmt.Fprintf(w, "%s: showing %d, more results exist; raise --limit or use \"%s aggregate\" for counts\n", cmd, len(rows), cmd)
+				} else {
+					fmt.Fprintf(w, "%s: showing %d, more results exist; raise --limit\n", cmd, len(rows))
+				}
+			}
 		}
 		return wrapper.Data
 	}
