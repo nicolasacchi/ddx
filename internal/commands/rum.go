@@ -166,7 +166,7 @@ Examples:
 			},
 		}
 
-		data, err := c.Post(context.Background(), "api/v2/rum/events/search", body)
+		data, err := c.PostRead(context.Background(), "api/v2/rum/events/search", body)
 		if err != nil {
 			return err
 		}
@@ -240,7 +240,7 @@ Examples:
 
 		body := rumlogsBuildAggregateBody(rumlogsAggQuery, rumlogsAggCompute, rumlogsAggGroupBy, from, to, limitFlag)
 
-		data, err := c.Post(context.Background(), "api/v2/rum/analytics/aggregate", body)
+		data, err := c.PostRead(context.Background(), "api/v2/rum/analytics/aggregate", body)
 		if err != nil {
 			return err
 		}

@@ -84,7 +84,7 @@ Examples:
 		go func() {
 			defer wg.Done()
 			body := overviewErrorsBody(from, to)
-			data, err := c.Post(context.Background(), "api/v2/error-tracking/issues/search", body)
+			data, err := c.PostRead(context.Background(), "api/v2/error-tracking/issues/search", body)
 			if err != nil {
 				mu.Lock()
 				result["errors_error"] = err.Error()
@@ -111,7 +111,7 @@ Examples:
 					{"aggregation": "count"},
 				},
 			}
-			data, err := c.Post(context.Background(), "api/v2/logs/analytics/aggregate", body)
+			data, err := c.PostRead(context.Background(), "api/v2/logs/analytics/aggregate", body)
 			if err != nil {
 				mu.Lock()
 				result["log_errors_error"] = err.Error()

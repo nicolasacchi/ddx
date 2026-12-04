@@ -55,7 +55,7 @@ Examples:
 			},
 		}
 
-		data, err := c.Post(context.Background(), "api/v2/audit/events/search", body)
+		data, err := c.PostRead(context.Background(), "api/v2/audit/events/search", body)
 		if err != nil {
 			return err
 		}

@@ -192,7 +192,7 @@ Examples:
 			"page": map[string]any{"limit": limitFlag},
 		}
 
-		raw, err := c.Post(context.Background(), profileListEndpoint, body)
+		raw, err := c.PostRead(context.Background(), profileListEndpoint, body)
 		if err != nil {
 			return err
 		}
@@ -566,7 +566,7 @@ func callSingleProfileAggregate(c *client.Client, profType string) (json.RawMess
 		"to":                  "1970-01-01T00:00:00.000Z",
 		"randomizeProfiles":   false,
 	}
-	return c.Post(context.Background(), profileAggregateEndpoint, body)
+	return c.PostRead(context.Background(), profileAggregateEndpoint, body)
 }
 
 // resolveDiffSide picks the clause + label for one diff side ("before" or
@@ -643,13 +643,13 @@ func callProfileAggregate(c clientPoster, query string, from, to int64, profType
 		"aggregationFunction": "sum",
 		"attribute":           "line",
 	}
-	return c.Post(context.Background(), profileAggregateEndpoint, body)
+	return c.PostRead(context.Background(), profileAggregateEndpoint, body)
 }
 
 // clientPoster is the subset of *client.Client we need — extracted so tests
 // could stub it in the future.
 type clientPoster interface {
-	Post(ctx context.Context, path string, body any) (json.RawMessage, error)
+	PostRead(ctx context.Context, path string, body any) (json.RawMessage, error)
 }
 
 // ----------------------------------------------------------------------------

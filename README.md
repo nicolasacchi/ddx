@@ -95,6 +95,7 @@ Switch projects: `ddx --project staging monitors list`
 | `--limit` | | 50 | Max results |
 | `--verbose` | `-v` | false | Print request/response to stderr |
 | `--quiet` | `-q` | false | Suppress non-error output |
+| `--dry-run` | | false | No command sends a state-changing request; the mutation is printed and ddx exits 0 (reads still run) |
 
 ## Output
 
@@ -104,6 +105,8 @@ Switch projects: `ddx --project staging monitors list`
 - **`--jq`**: gjson filter (uses [gjson syntax](https://github.com/tidwall/gjson), NOT jq)
 
 If a `--jq` filter comes back empty against non-empty data (a likely syntax mistake, not an intentionally-empty result), ddx prints a short gjson path cheat-sheet to stderr once per invocation — never to stdout, so it never pollutes JSON/table output.
+
+Search commands (`logs search`, `rum events`, `traces search`, `events search`) are capped by `--limit`, and the API does not always return a total. When a page comes back full and the API reports more results (`meta.page.after`), ddx prints `<cmd>: showing N, more results exist; raise --limit or use "<cmd> aggregate" for counts` on stderr (the `aggregate` hint only where that command exists). A `N total results` line appears only when the API supplies a total.
 
 Examples:
 ```bash
@@ -358,7 +361,8 @@ ddx notebooks list
 ddx notebooks get 12345
 ddx notebooks search --query "investigation"
 ddx notebooks create --name "CPU Investigation" --cells '[{"type":"markdown","data":"# Summary"}]' --type investigation
-ddx notebooks edit 12345 --cells '[...]' --append
+ddx notebooks edit 12345 --cells '[...]' --append   # keeps existing cells
+ddx notebooks edit 12345 --cells '[...]' --yes      # REPLACES all cells (needs --yes)
 ddx notebooks delete 12345
 ```
 

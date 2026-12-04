@@ -216,7 +216,7 @@ Examples:
 
 var notebooksEditCmd = &cobra.Command{
 	Use:   "edit <id>",
-	Short: "Edit a notebook's cells",
+	Short: "Edit a notebook's cells (without --append: replaces all cells, needs --yes)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
@@ -248,11 +248,19 @@ var notebooksEditCmd = &cobra.Command{
 			}
 
 			// Merge: existing + new
-			var existingCells, newCells []json.RawMessage
-			json.Unmarshal(nb.Data.Attributes.Cells, &existingCells)
-			json.Unmarshal(cells, &newCells)
-			merged := append(existingCells, newCells...)
-			cells, _ = json.Marshal(merged)
+			cells, err = mergeNotebookCells(nb.Data.Attributes.Cells, cells)
+			if err != nil {
+				return err
+			}
+		} else {
+			// Without --append the cells REPLACE everything in the notebook.
+			if dryRun() {
+				fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would replace all cells of notebook %s, no changes made\n", args[0])
+				return nil
+			}
+			if err := requireConfirm(fmt.Sprintf("replacing all cells of notebook %s (use --append to keep existing cells)", args[0])); err != nil {
+				return err
+			}
 		}
 
 		body := map[string]any{
@@ -271,6 +279,26 @@ var notebooksEditCmd = &cobra.Command{
 
 		return printData("", data)
 	},
+}
+
+// mergeNotebookCells returns existing + added as one JSON array. Any parse
+// error is returned: silently treating a malformed side as empty would make the
+// PUT overwrite the notebook's real cells.
+func mergeNotebookCells(existing, added json.RawMessage) (json.RawMessage, error) {
+	var existingCells, newCells []json.RawMessage
+	if len(existing) > 0 && string(existing) != "null" {
+		if err := json.Unmarshal(existing, &existingCells); err != nil {
+			return nil, fmt.Errorf("parse existing notebook cells: %w", err)
+		}
+	}
+	if err := json.Unmarshal(added, &newCells); err != nil {
+		return nil, fmt.Errorf("--cells must be a JSON array of cells: %w", err)
+	}
+	merged, err := json.Marshal(append(existingCells, newCells...))
+	if err != nil {
+		return nil, fmt.Errorf("encode merged cells: %w", err)
+	}
+	return merged, nil
 }
 
 var notebooksDeleteCmd = &cobra.Command{

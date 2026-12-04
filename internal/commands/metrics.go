@@ -167,7 +167,7 @@ Examples:
 			attrs["interval"] = intervalMillis
 		}
 
-		data, err := c.Post(context.Background(), "api/v2/query/timeseries", body)
+		data, err := c.PostRead(context.Background(), "api/v2/query/timeseries", body)
 		if err != nil {
 			return err
 		}

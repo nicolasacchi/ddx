@@ -1,6 +1,9 @@
 package commands
 
 import (
+	"errors"
+	"os"
+
 	cliout "github.com/nicolasacchi/clicore/output"
 	"github.com/nicolasacchi/ddx/internal/client"
 	"github.com/nicolasacchi/ddx/internal/config"
@@ -56,7 +59,13 @@ func (e *StreamedError) Error() string { return e.Err.Error() }
 func (e *StreamedError) Unwrap() error { return e.Err }
 
 func Execute() error {
-	return rootCmd.Execute()
+	err := rootCmd.Execute()
+	// --dry-run: the client already described the mutation and refused to send
+	// it; that is a successful preview, not a failure.
+	if errors.Is(err, client.ErrDryRun) {
+		return nil
+	}
+	return err
 }
 
 func getClient(cmd *cobra.Command) (*client.Client, error) {
@@ -64,7 +73,13 @@ func getClient(cmd *cobra.Command) (*client.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return client.New(creds.APIKey, creds.AppKey, creds.Site, verboseFlag), nil
+	c := client.New(creds.APIKey, creds.AppKey, creds.Site, verboseFlag)
+	if dryRunFlag {
+		// Single chokepoint: no command can send a state-changing request
+		// while --dry-run is set (reads still work).
+		c.SetDryRun(os.Stdout)
+	}
+	return c, nil
 }
 
 func isJSONMode() bool {

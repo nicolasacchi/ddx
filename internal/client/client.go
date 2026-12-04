@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -21,7 +22,14 @@ import (
 const (
 	MaxRetries = 3
 	Timeout    = 30 * time.Second
+
+	// MaxRetryAfter caps how long a Retry-After header can make us wait.
+	MaxRetryAfter = 60 * time.Second
 )
+
+// ErrDryRun is returned by the client in --dry-run mode instead of sending a
+// state-changing request. The command layer treats it as a clean exit 0.
+var ErrDryRun = errors.New("dry-run: request not sent")
 
 type Client struct {
 	http       *http.Client
@@ -30,6 +38,10 @@ type Client struct {
 	baseURL    string
 	verbose    bool
 	maxRetries int
+
+	// dryRunOut, when non-nil, switches the client to dry-run: any
+	// state-changing request is printed there and never sent.
+	dryRunOut io.Writer
 
 	// backoffSleep overrides the retry sleep in rate-limited calls (tests).
 	backoffSleep func(ctx context.Context, d time.Duration) error
@@ -65,34 +77,72 @@ func siteToBaseURL(site string) string {
 	return "https://" + site
 }
 
+// SetDryRun puts the client in dry-run mode: state-changing requests are
+// described on w and never sent (Do returns ErrDryRun). Reads still go out.
+func (c *Client) SetDryRun(w io.Writer) { c.dryRunOut = w }
+
+// isWrite reports whether a request changes server state. POST is a write
+// unless the caller marked it read-only (search/aggregate/query endpoints).
+func isWrite(method string, readOnly bool) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	case http.MethodPost:
+		return !readOnly
+	}
+	return true
+}
+
+// canRetryTransport reports whether a transport error / 5xx may be retried:
+// idempotent methods and read-only POSTs only. A timeout or 502/504 on a
+// non-idempotent write can follow a committed write, so it is never re-sent.
+func canRetryTransport(method string, readOnly bool) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete, http.MethodOptions:
+		return true
+	case http.MethodPost:
+		return readOnly
+	}
+	return false
+}
+
 // Get performs a GET request and returns the response body as raw JSON.
 func (c *Client) Get(ctx context.Context, path string, params url.Values) (json.RawMessage, error) {
 	u := c.buildURL(path, params)
-	return c.doRequest(ctx, http.MethodGet, u, nil)
+	return c.doRequest(ctx, http.MethodGet, u, nil, true)
 }
 
-// Post performs a POST request with a JSON body.
+// Post performs a state-changing POST with a JSON body. It is never retried on
+// transport errors or 5xx, and is blocked in --dry-run. Read-only POSTs
+// (search, aggregate, query) must use PostRead.
 func (c *Client) Post(ctx context.Context, path string, body any) (json.RawMessage, error) {
 	u := c.buildURL(path, nil)
-	return c.doJSON(ctx, http.MethodPost, u, body)
+	return c.doJSON(ctx, http.MethodPost, u, body, false)
+}
+
+// PostRead performs a read-only POST (search / aggregate / query endpoints):
+// retryable like a GET and allowed under --dry-run.
+func (c *Client) PostRead(ctx context.Context, path string, body any) (json.RawMessage, error) {
+	u := c.buildURL(path, nil)
+	return c.doJSON(ctx, http.MethodPost, u, body, true)
 }
 
 // Put performs a PUT request with a JSON body.
 func (c *Client) Put(ctx context.Context, path string, body any) (json.RawMessage, error) {
 	u := c.buildURL(path, nil)
-	return c.doJSON(ctx, http.MethodPut, u, body)
+	return c.doJSON(ctx, http.MethodPut, u, body, false)
 }
 
 // Patch performs a PATCH request with a JSON body.
 func (c *Client) Patch(ctx context.Context, path string, body any) (json.RawMessage, error) {
 	u := c.buildURL(path, nil)
-	return c.doJSON(ctx, http.MethodPatch, u, body)
+	return c.doJSON(ctx, http.MethodPatch, u, body, false)
 }
 
 // Delete performs a DELETE request.
 func (c *Client) Delete(ctx context.Context, path string) error {
 	u := c.buildURL(path, nil)
-	_, err := c.doRequest(ctx, http.MethodDelete, u, nil)
+	_, err := c.doRequest(ctx, http.MethodDelete, u, nil, false)
 	return err
 }
 
@@ -107,15 +157,15 @@ func (c *Client) buildURL(path string, params url.Values) string {
 	return u
 }
 
-func (c *Client) doJSON(ctx context.Context, method, rawURL string, body any) (json.RawMessage, error) {
+func (c *Client) doJSON(ctx context.Context, method, rawURL string, body any, readOnly bool) (json.RawMessage, error) {
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(body); err != nil {
 		return nil, fmt.Errorf("encode request body: %w", err)
 	}
-	return c.doRequest(ctx, method, rawURL, &buf)
+	return c.doRequest(ctx, method, rawURL, &buf, readOnly)
 }
 
-func (c *Client) doRequest(ctx context.Context, method, rawURL string, body io.Reader) (json.RawMessage, error) {
+func (c *Client) doRequest(ctx context.Context, method, rawURL string, body io.Reader, readOnly bool) (json.RawMessage, error) {
 	var bodyBytes []byte
 	if body != nil {
 		var err error
@@ -132,8 +182,16 @@ func (c *Client) doRequest(ctx context.Context, method, rawURL string, body io.R
 		}
 	}
 
+	if c.dryRunOut != nil && isWrite(method, readOnly) {
+		fmt.Fprintf(c.dryRunOut, "--dry-run: would send %s %s, no changes made\n", method, redact.URL(rawURL))
+		if b := bytes.TrimSpace(bodyBytes); len(b) > 0 && string(b) != "null" {
+			fmt.Fprintf(c.dryRunOut, "%s\n", redact.Body(b))
+		}
+		return nil, ErrDryRun
+	}
+
 	start := time.Now()
-	resp, err := c.doWithRetry(ctx, method, rawURL, bodyBytes)
+	resp, err := c.doWithRetry(ctx, method, rawURL, bodyBytes, canRetryTransport(method, readOnly))
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +234,7 @@ func (c *Client) setHeaders(req *http.Request) {
 	}
 }
 
-func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyBytes []byte) (*http.Response, error) {
+func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyBytes []byte, retryTransport bool) (*http.Response, error) {
 	var lastErr error
 	for attempt := 0; attempt <= c.maxRetries; attempt++ {
 		var bodyReader io.Reader
@@ -192,22 +250,22 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 		resp, err := c.http.Do(req)
 		if err != nil {
 			lastErr = fmt.Errorf("request failed: %w", err)
-			if attempt == c.maxRetries {
+			if !retryTransport || attempt == c.maxRetries {
 				return nil, lastErr
 			}
 			delay := retryDelay(attempt, "")
 			if c.verbose {
 				fmt.Fprintf(os.Stderr, "! request error, retrying in %s (attempt %d/%d)\n", delay, attempt+1, c.maxRetries)
 			}
-			select {
-			case <-time.After(delay):
-				continue
-			case <-ctx.Done():
-				return nil, ctx.Err()
+			if err := c.sleep(ctx, delay); err != nil {
+				return nil, err
 			}
+			continue
 		}
 
-		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+		// 429 is safe to retry for any method (the request was refused); 5xx
+		// only when the method is idempotent or a read-only POST.
+		if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && retryTransport) {
 			resp.Body.Close()
 			if attempt == c.maxRetries {
 				return nil, &APIError{
@@ -221,17 +279,28 @@ func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyByt
 				fmt.Fprintf(os.Stderr, "! %d %s, retrying in %s (attempt %d/%d)\n",
 					resp.StatusCode, http.StatusText(resp.StatusCode), delay, attempt+1, c.maxRetries)
 			}
-			select {
-			case <-time.After(delay):
-				continue
-			case <-ctx.Done():
-				return nil, ctx.Err()
+			if err := c.sleep(ctx, delay); err != nil {
+				return nil, err
 			}
+			continue
 		}
 
 		return resp, nil
 	}
 	return nil, lastErr
+}
+
+// sleep waits d (or the test override from SetBackoffSleep) honouring ctx.
+func (c *Client) sleep(ctx context.Context, d time.Duration) error {
+	if c.backoffSleep != nil {
+		return c.backoffSleep(ctx, d)
+	}
+	select {
+	case <-time.After(d):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (c *Client) parseError(body []byte, statusCode int) *APIError {
@@ -280,7 +349,7 @@ func (c *Client) parseError(body []byte, statusCode int) *APIError {
 func retryDelay(attempt int, retryAfter string) time.Duration {
 	if retryAfter != "" {
 		if seconds, err := strconv.Atoi(retryAfter); err == nil && seconds > 0 {
-			return time.Duration(seconds) * time.Second
+			return min(time.Duration(seconds)*time.Second, MaxRetryAfter)
 		}
 	}
 	base := time.Duration(math.Pow(2, float64(attempt))) * time.Second

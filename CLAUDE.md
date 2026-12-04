@@ -314,8 +314,15 @@ ddx incidents resolve 45 --root-cause "Backfill drained; self-healed"
 - `logs destinations create`/`update`/`delete`
 - `error-tracking issues set-state`/`assign`
 - `on-call page`
+- `notebooks edit` **without `--append`** (replaces every cell; `--append` stays ungated)
 
-Reads and recovery ops (`monitors unmute`, `notebooks create`/`edit`) are ungated. Automation must pass `--yes` explicitly. Same `DD_APP_KEY` is used for reads and writes.
+Recovery ops (`monitors unmute`, `notebooks create`, `notebooks edit --append`) are ungated but still honour `--dry-run`. Automation must pass `--yes` explicitly. Same `DD_APP_KEY` is used for reads and writes.
+
+**`--dry-run` chokepoint**: `getClient` calls `client.SetDryRun(os.Stdout)` when `--dry-run` is set; the client then prints method/URL/body of any state-changing request and returns `client.ErrDryRun` (swallowed by `commands.Execute` → exit 0) instead of sending it. "State-changing" = PUT/PATCH/DELETE and any `c.Post`; reads (GET and `c.PostRead`) keep working. The per-verb dry-run messages above are unchanged (they return before reaching the client). `TestDryRunSendsNoStateChangingRequest` walks the whole cobra tree with a fake transport and fails if a write is sent.
+
+**Retry rule** (`internal/client/client.go`): transport errors/timeouts and 5xx are retried only for GET/HEAD/PUT/DELETE/OPTIONS and for **read-only POSTs**; HTTP 429 is retried for any method; `Retry-After` is capped at 60s. Search/aggregate/query endpoints MUST call `c.PostRead(...)`; `c.Post(...)` is for writes (incidents create, on-call page, metrics submit, monitors mute/unmute, notebooks create, ...) and is never re-sent after a timeout or 5xx. PATCH is not retried.
+
+**Search truncation hint**: `extractWithMeta` also reads `meta.page.after`; when it is non-empty and the row count equals `--limit`, it prints `<cmd>: showing N, more results exist; raise --limit or use "<cmd> aggregate" for counts` on stderr (logs, rum, traces/spans, events; the `aggregate` clause only where a sibling `aggregate` command exists: logs, rum).
 
 ### error-tracking
 

@@ -235,7 +235,7 @@ Examples:
 					return nil, mapErr
 				}
 				body := irBuildIssueSearchBody(q, from, to, apiValue)
-				data, postErr := c.Post(context.Background(), "api/v2/error-tracking/issues/search", body)
+				data, postErr := c.PostRead(context.Background(), "api/v2/error-tracking/issues/search", body)
 				if postErr != nil {
 					return nil, postErr
 				}
@@ -250,7 +250,7 @@ Examples:
 				return mapErr
 			}
 			body := irBuildIssueSearchBody(q, from, to, apiValue)
-			data, postErr := c.Post(context.Background(), "api/v2/error-tracking/issues/search", body)
+			data, postErr := c.PostRead(context.Background(), "api/v2/error-tracking/issues/search", body)
 			if postErr != nil {
 				return postErr
 			}
