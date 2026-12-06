@@ -207,7 +207,7 @@ func (c *Client) doRequest(ctx context.Context, method, rawURL string, body io.R
 	}
 
 	start := time.Now()
-	resp, err := c.doWithRetry(ctx, method, rawURL, bodyBytes, canRetryTransport(method, readOnly))
+	resp, retries, err := c.doWithRetry(ctx, method, rawURL, bodyBytes, canRetryTransport(method, readOnly))
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +231,12 @@ func (c *Client) doRequest(ctx context.Context, method, rawURL string, body io.R
 		if c.verbose {
 			fmt.Fprintf(os.Stderr, "< Body: %s\n", redact.Body(respBody))
 		}
-		return nil, c.parseError(respBody, resp.StatusCode)
+		apiErr := c.parseError(respBody, resp.StatusCode)
+		if retries > 0 {
+			// Keep the server's own message (parsed above) and say we retried.
+			apiErr.Detail += fmt.Sprintf(" (failed after %d retries)", retries)
+		}
+		return nil, apiErr
 	}
 
 	if len(respBody) == 0 {
@@ -250,60 +255,66 @@ func (c *Client) setHeaders(req *http.Request) {
 	}
 }
 
-func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyBytes []byte, retryTransport bool) (*http.Response, error) {
-	var lastErr error
-	for attempt := 0; attempt <= c.maxRetries; attempt++ {
+// doWithRetry sends the request, retrying per the retry rule. It returns the
+// final response — including a still-failing 429/5xx once the retries are
+// used up, so the caller can report the server's own error body — and how
+// many retries were made.
+func (c *Client) doWithRetry(ctx context.Context, method, rawURL string, bodyBytes []byte, retryTransport bool) (*http.Response, int, error) {
+	for attempt := 0; ; attempt++ {
 		var bodyReader io.Reader
 		if len(bodyBytes) > 0 {
 			bodyReader = bytes.NewReader(bodyBytes)
 		}
 		req, err := http.NewRequestWithContext(ctx, method, rawURL, bodyReader)
 		if err != nil {
-			return nil, fmt.Errorf("create request: %w", err)
+			return nil, attempt, fmt.Errorf("create request: %w", err)
 		}
 		c.setHeaders(req)
 
 		resp, err := c.http.Do(req)
 		if err != nil {
-			lastErr = fmt.Errorf("request failed: %w", err)
 			if !retryTransport || attempt == c.maxRetries {
-				return nil, lastErr
+				if attempt > 0 {
+					return nil, attempt, fmt.Errorf("request failed after %d retries: %w", attempt, err)
+				}
+				return nil, attempt, fmt.Errorf("request failed: %w", err)
 			}
 			delay := retryDelay(attempt, "")
 			if c.verbose {
 				fmt.Fprintf(os.Stderr, "! request error, retrying in %s (attempt %d/%d)\n", delay, attempt+1, c.maxRetries)
 			}
 			if err := c.sleep(ctx, delay); err != nil {
-				return nil, err
+				return nil, attempt, err
 			}
 			continue
 		}
 
 		// 429 is safe to retry for any method (the request was refused); 5xx
 		// only when the method is idempotent or a read-only POST.
-		if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && retryTransport) {
-			resp.Body.Close()
-			if attempt == c.maxRetries {
-				return nil, &APIError{
-					StatusCode: resp.StatusCode,
-					Title:      http.StatusText(resp.StatusCode),
-					Detail:     fmt.Sprintf("failed after %d retries", c.maxRetries),
-				}
-			}
-			delay := retryDelay(attempt, resp.Header.Get("Retry-After"))
-			if c.verbose {
-				fmt.Fprintf(os.Stderr, "! %d %s, retrying in %s (attempt %d/%d)\n",
-					resp.StatusCode, http.StatusText(resp.StatusCode), delay, attempt+1, c.maxRetries)
-			}
-			if err := c.sleep(ctx, delay); err != nil {
-				return nil, err
-			}
-			continue
+		retryable := resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && retryTransport)
+		if !retryable || attempt == c.maxRetries {
+			return resp, attempt, nil
 		}
-
-		return resp, nil
+		_ = resp.Body.Close()
+		delay := retryDelay(attempt, retryAfterHeader(resp.Header))
+		if c.verbose {
+			fmt.Fprintf(os.Stderr, "! %d %s, retrying in %s (attempt %d/%d)\n",
+				resp.StatusCode, http.StatusText(resp.StatusCode), delay, attempt+1, c.maxRetries)
+		}
+		if err := c.sleep(ctx, delay); err != nil {
+			return nil, attempt, err
+		}
 	}
-	return nil, lastErr
+}
+
+// retryAfterHeader returns the server's wait hint in seconds: Retry-After, or
+// Datadog's X-RateLimit-Reset (seconds until the rate-limit window resets),
+// which is what its 429 responses carry.
+func retryAfterHeader(h http.Header) string {
+	if v := h.Get("Retry-After"); v != "" {
+		return v
+	}
+	return h.Get("X-RateLimit-Reset")
 }
 
 // sleep waits d (or the test override from SetBackoffSleep) honouring ctx.

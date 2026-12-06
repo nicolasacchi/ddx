@@ -249,7 +249,9 @@ Examples:
 			fmt.Fprintln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
 		}
 
-		fmt.Fprintf(cmd.ErrOrStderr(), "tip: for a hierarchical span tree, use `ddx traces waterfall %s`\n", args[0])
+		if !quietFlag {
+			fmt.Fprintf(cmd.ErrOrStderr(), "tip: for a hierarchical span tree, use `ddx traces waterfall %s`\n", args[0])
+		}
 
 		return printData("", spans)
 	},

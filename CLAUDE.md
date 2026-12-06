@@ -42,7 +42,7 @@ site = "datadoghq.eu"
 | `--to` | `now` | Time range end (same forms) |
 | `--limit` | 50 | Max results (0 or greater) |
 | `--verbose` | false | Print request/response to stderr |
-| `--quiet` | false | Suppress non-error output |
+| `--quiet` | false | Suppress informational output (result counts, tips, progress). Warnings and truncation/incompleteness notes still print — hiding them would make partial data look complete |
 | `--yes` / `--confirm` | false | Confirm destructive operations (mute/delete/cancel/resolve/submit) |
 | `--dry-run` | false | Print the intended mutation and exit without sending |
 
@@ -214,7 +214,7 @@ ddx metrics tag-rules reorder <uuid-2> <uuid-1> --yes
 ddx metrics tag-rules delete <uuid> --yes
 ```
 
-**API**: `GET /api/v1/metrics/{name}` volumes+estimate (Metrics without Limits™), `GET /api/v2/metrics/{name}/tags` cardinality, `GET/POST/PATCH/DELETE /api/v2/metrics/{name}/tags` tag config, `GET/POST/PATCH/DELETE /api/v2/metrics/tag-configuration` tag-rules (successor to deprecated `config/bulk-tags`, preview/unstable per spec)
+**API**: `GET /api/v1/metrics/{name}` volumes+estimate (Metrics without Limits™), `GET /api/v2/metrics/{name}/tags` cardinality, `GET/POST/PATCH/DELETE /api/v2/metrics/{name}/tags` tag config, `GET/POST/PUT/DELETE /api/v2/metrics/tag-indexing-rules` tag-rules (+ `POST .../tag-indexing-rules/order` for `reorder`; successor to deprecated `config/bulk-tags`, preview/unstable per spec)
 
 | Command | Flag | Default | Description |
 |---------|------|---------|-------------|
@@ -607,9 +607,13 @@ ddx notebooks list
 ddx notebooks get 12345
 ddx notebooks search --query "investigation"
 ddx notebooks create --name "Title" --cells '[{"type":"markdown","data":"# Summary"}]' --type investigation
+ddx notebooks create --name "Report" --cells @cells.json --type report   # cells from a file; @- reads stdin
 ddx notebooks edit 12345 --cells '[...]' --append
+ddx notebooks edit 12345 --cells @cells.json --yes                        # REPLACES all cells
 ddx notebooks delete 12345
 ```
+
+`--cells` (create and edit) takes inline JSON, `@path` (read from a file) or `@-` (read from stdin) — `nbReadCells` in `internal/commands/notebooks.go`.
 
 **API**: `GET/POST/PUT/DELETE /api/v1/notebooks`
 
@@ -890,10 +894,13 @@ ddx config current
 | `GROUP BY field` | `group_by: [{facet: "field"}]` |
 | `ORDER BY ... DESC` | `group_by.sort.order: "desc"` |
 | `LIMIT N` | `group_by.limit: N` |
+| `SELECT service, COUNT(*), AVG(@duration)` | Multiple aggregates → multiple `compute` entries |
+| `HAVING COUNT(*) > 100` | Filter on the first aggregate, applied client-side to the returned buckets (`>`, `>=`, `<`, `<=`, `=`) |
+| `DATE_TRUNC('hour', timestamp)` | `compute.type: "timeseries"` with the matching `interval` (`minute`, `hour`, `day`) |
 
 ### Not Supported
 
-JOIN, HAVING, subqueries, CTEs, DATE_TRUNC, window functions, multiple aggregates per query. Shows error pointing to Datadog MCP `analyze_datadog_logs` for complex SQL.
+JOIN, UNION, subqueries, CTEs (`WITH`), window functions. Shows error pointing to Datadog MCP `analyze_datadog_logs` for complex SQL.
 
 ## Output
 
@@ -942,7 +949,7 @@ internal/
   output/table.go             go-pretty table rendering, column definitions
   output/filter.go            gjson --jq filter + empty-result cheat-sheet hint
   sqlparse/sqlparse.go        SQL tokenizer + parser for logs sql
-  sqlparse/sqlparse_test.go   Parser tests (16 cases)
+  sqlparse/sqlparse_test.go   Parser tests
   timeparse/timeparse.go      Relative/absolute/epoch time parsing (now-X, now+X, UTC dates)
 ```
 
@@ -951,6 +958,6 @@ internal/
 - **Auth**: `DD-API-KEY` + `DD-APPLICATION-KEY` headers
 - **Base URL**: `https://api.{DD_SITE}` (e.g., `https://api.datadoghq.eu`)
 - **Timeout**: 30s per request
-- **Retries**: Max 3 on 429 or 5xx, exponential backoff (1s, 2s, 4s) + jitter
+- **Retries**: Max 3 on 429 or 5xx, exponential backoff (1s, 2s, 4s) + jitter; a 429's `Retry-After` or Datadog's `X-RateLimit-Reset` (seconds) sets the wait instead, capped at 60s. When the retries are used up the error keeps the server's own message: `503: upstream index unavailable (failed after 3 retries)`
 - **Pagination**: Cursor-based (v2 APIs: logs, RUM, spans) and offset-based (v1 APIs: monitors, dashboards)
 - **Error parsing**: Handles both v1 (`{"errors": ["msg"]}`) and v2 (`{"errors": [{"detail": "msg"}]}`) formats

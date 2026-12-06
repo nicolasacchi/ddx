@@ -123,7 +123,9 @@ var servicesListCmd = &cobra.Command{
 		if allItems == nil {
 			allItems = []json.RawMessage{}
 		}
-		fmt.Fprintf(cmd.ErrOrStderr(), "services: %d total\n", len(allItems))
+		if !quietFlag {
+			fmt.Fprintf(cmd.ErrOrStderr(), "services: %d total\n", len(allItems))
+		}
 		out, _ := json.Marshal(allItems)
 		return printData("", out)
 	},

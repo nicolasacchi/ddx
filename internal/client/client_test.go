@@ -178,3 +178,142 @@ func TestSiteURLs(t *testing.T) {
 		}
 	}
 }
+
+// A request that still fails after the retries must report the server's own
+// error message, not just "failed after N retries".
+func TestRetriesExhaustedKeepsServerMessage(t *testing.T) {
+	cases := []struct {
+		name       string
+		status     int
+		body       string
+		call       func(c *Client) error
+		wantCalls  int32
+		wantDetail string
+	}{
+		{
+			name: "5xx on GET, v1 error body", status: 503, body: `{"errors":["upstream index unavailable"]}`,
+			call:      func(c *Client) error { _, err := c.Get(context.Background(), "x", nil); return err },
+			wantCalls: int32(MaxRetries + 1), wantDetail: "upstream index unavailable (failed after 3 retries)",
+		},
+		{
+			name: "5xx on read-only POST, v2 error body", status: 500, body: `{"errors":[{"detail":"query window too large"}]}`,
+			call:      func(c *Client) error { _, err := c.PostRead(context.Background(), "x", map[string]any{}); return err },
+			wantCalls: int32(MaxRetries + 1), wantDetail: "query window too large (failed after 3 retries)",
+		},
+		{
+			name: "429 on a write POST", status: 429, body: `{"errors":["Rate limit of 300 requests in 10 seconds reached"]}`,
+			call:      func(c *Client) error { _, err := c.Post(context.Background(), "x", map[string]any{}); return err },
+			wantCalls: int32(MaxRetries + 1), wantDetail: "Rate limit of 300 requests in 10 seconds reached (failed after 3 retries)",
+		},
+		{
+			name: "5xx with a non-JSON body falls back to the status text", status: 502, body: "<html>bad gateway</html>",
+			call:      func(c *Client) error { _, err := c.Get(context.Background(), "x", nil); return err },
+			wantCalls: int32(MaxRetries + 1), wantDetail: "Bad Gateway (failed after 3 retries)",
+		},
+		{
+			name: "5xx on a write POST is not retried and says nothing about retries", status: 500, body: `{"errors":["boom"]}`,
+			call:      func(c *Client) error { _, err := c.Post(context.Background(), "x", map[string]any{}); return err },
+			wantCalls: 1, wantDetail: "boom",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			var slept []time.Duration
+			err := tc.call(newRetryClient(srv, &slept))
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) {
+				t.Fatalf("want *APIError, got %T %v", err, err)
+			}
+			if apiErr.StatusCode != tc.status {
+				t.Errorf("status = %d, want %d", apiErr.StatusCode, tc.status)
+			}
+			if apiErr.Detail != tc.wantDetail {
+				t.Errorf("detail = %q, want %q", apiErr.Detail, tc.wantDetail)
+			}
+			if calls.Load() != tc.wantCalls {
+				t.Errorf("calls = %d, want %d", calls.Load(), tc.wantCalls)
+			}
+		})
+	}
+}
+
+// A retry that then succeeds returns the data and no error.
+func TestRetryThenSuccess(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+	var slept []time.Duration
+	data, err := newRetryClient(srv, &slept).Get(context.Background(), "x", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != `{"ok":true}` || calls.Load() != 3 || len(slept) != 2 {
+		t.Fatalf("data=%s calls=%d slept=%v", data, calls.Load(), slept)
+	}
+}
+
+// Datadog's 429s carry X-RateLimit-Reset (seconds), not Retry-After.
+func TestRetry429HonorsXRateLimitReset(t *testing.T) {
+	cases := []struct {
+		name    string
+		headers map[string]string
+		want    time.Duration
+	}{
+		{"X-RateLimit-Reset", map[string]string{"X-RateLimit-Reset": "7"}, 7 * time.Second},
+		{"Retry-After wins over X-RateLimit-Reset", map[string]string{"Retry-After": "3", "X-RateLimit-Reset": "7"}, 3 * time.Second},
+		{"X-RateLimit-Reset is capped", map[string]string{"X-RateLimit-Reset": "3600"}, MaxRetryAfter},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) == 1 {
+					for k, v := range tc.headers {
+						w.Header().Set(k, v)
+					}
+					w.WriteHeader(http.StatusTooManyRequests)
+					return
+				}
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			defer srv.Close()
+			var slept []time.Duration
+			if _, err := newRetryClient(srv, &slept).Get(context.Background(), "x", nil); err != nil {
+				t.Fatal(err)
+			}
+			if len(slept) != 1 || slept[0] != tc.want {
+				t.Fatalf("slept = %v, want [%v]", slept, tc.want)
+			}
+		})
+	}
+}
+
+// A transport error that survives the retries says how many were made.
+func TestTransportErrorAfterRetriesMentionsRetries(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	srv.Close() // connection refused from now on
+	var slept []time.Duration
+	c := newRetryClient(srv, &slept)
+
+	_, err := c.Get(context.Background(), "x", nil)
+	if err == nil || !strings.Contains(err.Error(), "request failed after 3 retries") {
+		t.Fatalf("GET: want 'request failed after 3 retries', got %v", err)
+	}
+	_, err = c.Post(context.Background(), "x", map[string]any{})
+	if err == nil || !strings.Contains(err.Error(), "request failed:") || strings.Contains(err.Error(), "retries") {
+		t.Fatalf("write POST: want a plain 'request failed', got %v", err)
+	}
+}
