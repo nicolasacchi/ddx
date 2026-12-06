@@ -462,9 +462,11 @@ ddx tags hosts HOSTNAME
 ### `cicd` — CI/CD Insights
 
 ```bash
-ddx cicd pipelines
-ddx cicd tests
+ddx cicd pipelines --from 24h
+ddx cicd tests --query "@test.status:fail" --from 7d --limit 100
 ```
+
+Both honour the global `--from`/`--to` window and `--limit`.
 
 ### `cloud` — Cloud Integrations
 
@@ -527,7 +529,7 @@ ddx config current
 make build     # → bin/ddx
 make install   # → ~/go/bin/ddx
 make test      # Run all tests
-make lint      # Run golangci-lint
+make lint      # Run golangci-lint (also a blocking CI step)
 make clean     # Remove build artifacts
 ```
 

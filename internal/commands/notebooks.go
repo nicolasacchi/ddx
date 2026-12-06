@@ -15,14 +15,13 @@ import (
 )
 
 var (
-	notebooksQuery  string
-	notebooksSort   string
-	notebooksFilter string
-	nbName          string
-	nbCells         string
-	nbType          string
-	nbTimeSpan      string
-	nbAppend        bool
+	notebooksQuery string
+	notebooksSort  string
+	nbName         string
+	nbCells        string
+	nbType         string
+	nbTimeSpan     string
+	nbAppend       bool
 )
 
 func init() {
@@ -41,12 +40,12 @@ func init() {
 	notebooksCreateCmd.Flags().StringVar(&nbCells, "cells", "", "JSON cells array, @file.json, or @- for stdin (required)")
 	notebooksCreateCmd.Flags().StringVar(&nbType, "type", "investigation", "Type: investigation, postmortem, runbook, documentation, report")
 	notebooksCreateCmd.Flags().StringVar(&nbTimeSpan, "time-span", "1h", "Time span: 1h, 4h, 1d, 1w, etc.")
-	notebooksCreateCmd.MarkFlagRequired("name")
-	notebooksCreateCmd.MarkFlagRequired("cells")
+	mustRequireFlag(notebooksCreateCmd, "name")
+	mustRequireFlag(notebooksCreateCmd, "cells")
 
 	notebooksEditCmd.Flags().StringVar(&nbCells, "cells", "", "JSON cells array, @file.json, or @- for stdin (required)")
 	notebooksEditCmd.Flags().BoolVar(&nbAppend, "append", false, "Append cells instead of replacing")
-	notebooksEditCmd.MarkFlagRequired("cells")
+	mustRequireFlag(notebooksEditCmd, "cells")
 }
 
 var notebooksCmd = &cobra.Command{
@@ -84,7 +83,7 @@ var notebooksGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v1/notebooks/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v1/notebooks/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -238,7 +237,7 @@ var notebooksEditCmd = &cobra.Command{
 
 		if nbAppend {
 			// Fetch existing notebook first
-			existing, err := c.Get(context.Background(), "api/v1/notebooks/"+args[0], nil)
+			existing, err := c.Get(context.Background(), "api/v1/notebooks/"+url.PathEscape(args[0]), nil)
 			if err != nil {
 				return fmt.Errorf("fetch existing notebook: %w", err)
 			}
@@ -262,7 +261,7 @@ var notebooksEditCmd = &cobra.Command{
 		} else {
 			// Without --append the cells REPLACE everything in the notebook.
 			if dryRun() {
-				fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would replace all cells of notebook %s, no changes made\n", args[0])
+				emitf(cmd.OutOrStdout(), "--dry-run: would replace all cells of notebook %s, no changes made\n", args[0])
 				return nil
 			}
 			if err := requireConfirm(fmt.Sprintf("replacing all cells of notebook %s (use --append to keep existing cells)", args[0])); err != nil {
@@ -274,12 +273,12 @@ var notebooksEditCmd = &cobra.Command{
 			"data": map[string]any{
 				"type": "notebooks",
 				"attributes": map[string]any{
-					"cells": json.RawMessage(cells),
+					"cells": cells,
 				},
 			},
 		}
 
-		data, err := c.Put(context.Background(), "api/v1/notebooks/"+args[0], body)
+		data, err := c.Put(context.Background(), "api/v1/notebooks/"+url.PathEscape(args[0]), body)
 		if err != nil {
 			return err
 		}
@@ -346,17 +345,17 @@ var notebooksDeleteCmd = &cobra.Command{
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would delete notebook %s, no changes made\n", args[0])
+			emitf(cmd.OutOrStdout(), "--dry-run: would delete notebook %s, no changes made\n", args[0])
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("deleting notebook %s", args[0])); err != nil {
 			return err
 		}
-		if err := c.Delete(context.Background(), "api/v1/notebooks/"+args[0]); err != nil {
+		if err := c.Delete(context.Background(), "api/v1/notebooks/"+url.PathEscape(args[0])); err != nil {
 			return err
 		}
 		if !quietFlag {
-			fmt.Fprintf(cmd.OutOrStdout(), "Notebook %s deleted\n", args[0])
+			emitf(cmd.OutOrStdout(), "Notebook %s deleted\n", args[0])
 		}
 		return nil
 	},

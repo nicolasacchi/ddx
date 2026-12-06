@@ -85,7 +85,7 @@ var (
 
 func warnDegraded(err error) {
 	warnOnce.Do(func() {
-		fmt.Fprintf(warnOut, "warning: ddx rate-limit state is unusable (%v); falling back to an in-process limiter - parallel ddx processes will NOT coordinate\n", err)
+		_, _ = fmt.Fprintf(warnOut, "warning: ddx rate-limit state is unusable (%v); falling back to an in-process limiter - parallel ddx processes will NOT coordinate\n", err)
 	})
 }
 
@@ -246,7 +246,7 @@ func (l *Limiter) updateDisk(fn func(s *state)) (*state, error) {
 		werr = os.Rename(tmp, statePath)
 	}
 	if werr != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp) // best-effort cleanup; werr is reported
 		return &s, fmt.Errorf("ratelimit state: %w", werr)
 	}
 	return nil, nil

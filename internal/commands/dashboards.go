@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 
 	"github.com/spf13/cobra"
 )
@@ -64,7 +65,7 @@ var dashboardsGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v1/dashboard/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v1/dashboard/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}

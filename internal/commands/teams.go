@@ -103,14 +103,14 @@ Examples:
 			teamID = resolved
 		}
 
-		data, err := c.Get(context.Background(), "api/v2/team/"+teamID, nil)
+		data, err := c.Get(context.Background(), "api/v2/team/"+url.PathEscape(teamID), nil)
 		if err != nil {
 			return err
 		}
 		result := driftFlattenSingleV2Item(extractData(data))
 
 		if driftTeamsIncludeMemberships {
-			memberships, err := c.Get(context.Background(), "api/v2/team/"+teamID+"/memberships", nil)
+			memberships, err := c.Get(context.Background(), "api/v2/team/"+url.PathEscape(teamID)+"/memberships", nil)
 			if err == nil {
 				result = driftMergeTeamMemberships(result, memberships)
 			}

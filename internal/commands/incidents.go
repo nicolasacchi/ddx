@@ -23,7 +23,6 @@ var (
 	incidentTimeline     bool
 	incidentTimelineFrom string
 	incidentTimelineTo   string
-	incidentsFacets      bool
 
 	incidentState         string
 	incidentSeverity      string
@@ -99,7 +98,7 @@ func init() {
 	irIncidentsCreateCmd.Flags().BoolVar(&irIncidentImpacted, "customer-impacted", false, "Flag the incident as customer-impacting")
 	irIncidentsCreateCmd.Flags().StringVar(&irIncidentImpactScope, "customer-impact-scope", "", "Summary of customer impact; required when --customer-impacted is set")
 	irIncidentsCreateCmd.Flags().StringVar(&irIncidentCommander, "commander", "", "Datadog user UUID to set as incident commander")
-	irIncidentsCreateCmd.MarkFlagRequired("title")
+	mustRequireFlag(irIncidentsCreateCmd, "title")
 }
 
 var incidentsCmd = &cobra.Command{
@@ -181,7 +180,7 @@ var incidentsGetCmd = &cobra.Command{
 			params.Set("include", "timeline")
 		}
 
-		data, err := c.Get(context.Background(), "api/v2/incidents/"+args[0], params)
+		data, err := c.Get(context.Background(), "api/v2/incidents/"+url.PathEscape(args[0]), params)
 		if err != nil {
 			return err
 		}
@@ -349,7 +348,7 @@ func resolveIncidentUUID(ctx context.Context, c *client.Client, id string) (stri
 	if uuidPattern.MatchString(id) {
 		return id, nil
 	}
-	raw, err := c.Get(ctx, "api/v2/incidents/"+id, nil)
+	raw, err := c.Get(ctx, "api/v2/incidents/"+url.PathEscape(id), nil)
 	if err != nil {
 		return "", fmt.Errorf("resolve incident %s: %w", id, err)
 	}
@@ -373,7 +372,7 @@ func resolveIncidentUUID(ctx context.Context, c *client.Client, id string) (stri
 func patchIncident(cmd *cobra.Command, c *client.Client, id string, fields map[string]any, resolvedTS string) error {
 	// Gate before the UUID-resolution round-trip so --dry-run sends nothing.
 	if dryRun() {
-		fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would PATCH incident %s (fields=%v resolved=%q), no changes made\n", id, fields, resolvedTS)
+		emitf(cmd.OutOrStdout(), "--dry-run: would PATCH incident %s (fields=%v resolved=%q), no changes made\n", id, fields, resolvedTS)
 		return nil
 	}
 	if err := requireConfirm(fmt.Sprintf("updating incident %s", id)); err != nil {
@@ -401,7 +400,7 @@ func patchIncident(cmd *cobra.Command, c *client.Client, id string, fields map[s
 		},
 	}
 
-	data, err := c.Patch(ctx, "api/v2/incidents/"+uuid, body)
+	data, err := c.Patch(ctx, "api/v2/incidents/"+url.PathEscape(uuid), body)
 	if err != nil {
 		return err
 	}
@@ -485,7 +484,7 @@ Examples:
 		}
 
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would create incident %q (severity=%q customer_impacted=%v), no changes made\n", irIncidentTitle, irIncidentSeverity, irIncidentImpacted)
+			emitf(cmd.OutOrStdout(), "--dry-run: would create incident %q (severity=%q customer_impacted=%v), no changes made\n", irIncidentTitle, irIncidentSeverity, irIncidentImpacted)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("creating incident %q", irIncidentTitle)); err != nil {

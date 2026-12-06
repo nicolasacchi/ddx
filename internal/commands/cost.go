@@ -37,7 +37,7 @@ func init() {
 	// caller may have comma-joined into a single occurrence.
 	costQueryCmd.Flags().StringArrayVar(&costQueries, "queries", nil, "Cloud cost metric queries (e.g. \"sum:aws.cost.amortized{service:ec2}\")")
 	costQueryCmd.Flags().StringArrayVar(&costFormulas, "formulas", nil, "Formula expressions (e.g. \"top(query0, 5, 'mean', 'desc')\")")
-	costQueryCmd.MarkFlagRequired("queries")
+	mustRequireFlag(costQueryCmd, "queries")
 
 	costAttributionCmd.Flags().StringVar(&usagecostAttrMonth, "month", "", "ISO month YYYY-MM (or RFC3339): start_month, and end_month unless --end-month overrides it; defaults to the previous month (the newest month with published attribution data)")
 	costAttributionCmd.Flags().StringVar(&usagecostAttrEndMonth, "end-month", "", "ISO month YYYY-MM (or RFC3339) to end the range at; defaults to --month (single-month query)")

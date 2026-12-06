@@ -65,7 +65,7 @@ func init() {
 	metricsSubmitCmd.Flags().StringVar(&metricsSubmitName, "metric", "", "Metric name (required)")
 	metricsSubmitCmd.Flags().Float64Var(&metricsSubmitVal, "value", 0, "Metric value (required)")
 	metricsSubmitCmd.Flags().StringVar(&metricsSubmitTags, "tags", "", "Comma-separated tags (e.g., env:prod,service:web)")
-	metricsSubmitCmd.MarkFlagRequired("metric")
+	mustRequireFlag(metricsSubmitCmd, "metric")
 }
 
 var metricsCmd = &cobra.Command{
@@ -296,7 +296,7 @@ var metricsMetadataCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v1/metrics/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v1/metrics/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -329,26 +329,60 @@ Examples:
 				params.Add("filter[tags]", strings.TrimSpace(tag))
 			}
 		}
-		tags, err := c.Get(context.Background(), "api/v2/metrics/"+args[0]+"/all-tags", params)
-		if err == nil {
+		tags, tagsErr := c.Get(context.Background(), "api/v2/metrics/"+url.PathEscape(args[0])+"/all-tags", params)
+		if tagsErr == nil {
 			var tagData any
-			json.Unmarshal(tags, &tagData)
-			result["tags"] = tagData
+			if tagsErr = json.Unmarshal(tags, &tagData); tagsErr == nil {
+				result["tags"] = tagData
+			}
+		}
+		if tagsErr != nil {
+			// Nothing else to show: fail (wrong metric name, missing scope)
+			// instead of printing a bare {"metric": ...} with exit 0.
+			if !metricsCtxAssets {
+				return tagsErr
+			}
+			result["tags_error"] = tagsErr.Error()
 		}
 
 		// Fetch related assets if requested
 		if metricsCtxAssets {
-			assets, err := c.Get(context.Background(), "api/v2/metrics/"+args[0]+"/assets", nil)
-			if err == nil {
+			assets, assetsErr := c.Get(context.Background(), "api/v2/metrics/"+url.PathEscape(args[0])+"/assets", nil)
+			if assetsErr == nil {
 				var assetData any
-				json.Unmarshal(assets, &assetData)
-				result["related_assets"] = assetData
+				if assetsErr = json.Unmarshal(assets, &assetData); assetsErr == nil {
+					result["related_assets"] = assetData
+				}
+			}
+			if assetsErr != nil {
+				if tagsErr != nil {
+					return tagsErr // both lookups failed
+				}
+				result["related_assets_error"] = assetsErr.Error()
 			}
 		}
 
 		out, _ := json.Marshal(result)
 		return printData("", out)
 	},
+}
+
+// metricsSubmitBody builds the v2 series intake payload for one gauge point.
+// v2 points are {"timestamp","value"} objects with an explicit POSIX timestamp
+// in seconds (the v1 [[ts, value]] tuples and "0 means now" do not apply), and
+// type 3 is gauge (0 is "unspecified").
+func metricsSubmitBody(name string, value float64, tags []string, nowUnix int64) map[string]any {
+	series := map[string]any{
+		"metric": name,
+		"type":   3, // gauge
+		"points": []map[string]any{
+			{"timestamp": nowUnix, "value": value},
+		},
+	}
+	if len(tags) > 0 {
+		series["tags"] = tags
+	}
+	return map[string]any{"series": []map[string]any{series}}
 }
 
 var metricsSubmitCmd = &cobra.Command{
@@ -360,7 +394,7 @@ var metricsSubmitCmd = &cobra.Command{
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would submit metric %q=%v, no data sent\n", metricsSubmitName, metricsSubmitVal)
+			emitf(cmd.OutOrStdout(), "--dry-run: would submit metric %q=%v, no data sent\n", metricsSubmitName, metricsSubmitVal)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("submitting metric %q", metricsSubmitName)); err != nil {
@@ -372,18 +406,7 @@ var metricsSubmitCmd = &cobra.Command{
 			tags = strings.Split(metricsSubmitTags, ",")
 		}
 
-		body := map[string]any{
-			"series": []map[string]any{
-				{
-					"metric": metricsSubmitName,
-					"type":   0, // gauge
-					"points": [][]any{
-						{float64(0), metricsSubmitVal}, // timestamp 0 = now
-					},
-					"tags": tags,
-				},
-			},
-		}
+		body := metricsSubmitBody(metricsSubmitName, metricsSubmitVal, tags, time.Now().Unix())
 
 		data, err := c.Post(context.Background(), "api/v2/series", body)
 		if err != nil {
@@ -494,7 +517,7 @@ func metricsergoCheckGaugeSums(c *client.Client, queries []string, strict bool) 
 			continue
 		}
 
-		data, err := c.Get(context.Background(), "api/v1/metrics/"+name, nil)
+		data, err := c.Get(context.Background(), "api/v1/metrics/"+url.PathEscape(name), nil)
 		if err != nil {
 			continue
 		}

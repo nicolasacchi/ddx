@@ -44,7 +44,7 @@ func init() {
 	metricsScalarCmd.Flags().StringArrayVar(&tracesscalarQueriesFlag, "queries", nil, "Metric queries (e.g., \"avg:system.cpu.user{*} by {env}\")")
 	metricsScalarCmd.Flags().StringArrayVar(&tracesscalarFormulasFlag, "formulas", nil, "Formula expressions (e.g., \"query1 / query0\")")
 	metricsScalarCmd.Flags().StringVar(&tracesscalarReducerFlag, "reducer", "avg", "Aggregator applied to each query: avg|last|max|min|sum")
-	metricsScalarCmd.MarkFlagRequired("queries")
+	mustRequireFlag(metricsScalarCmd, "queries")
 }
 
 var metricsScalarCmd = &cobra.Command{

@@ -62,7 +62,7 @@ func init() {
 
 	// retention-filters: --app is required and shared by every subcommand.
 	rumRetentionFiltersCmd.PersistentFlags().StringVar(&rumlogsRFApp, "app", "", "RUM application ID (required)")
-	rumRetentionFiltersCmd.MarkPersistentFlagRequired("app")
+	mustRequirePersistentFlag(rumRetentionFiltersCmd, "app")
 	rumRetentionFiltersCmd.AddCommand(rumRFListCmd)
 	rumRetentionFiltersCmd.AddCommand(rumRFGetCmd)
 	rumRetentionFiltersCmd.AddCommand(rumRFCreateCmd)
@@ -74,9 +74,9 @@ func init() {
 	rumRFCreateCmd.Flags().StringVar(&rumlogsRFQuery, "query", "", "RUM search query to filter on")
 	rumRFCreateCmd.Flags().Float64Var(&rumlogsRFSampleRate, "sample-rate", 0, "Sample rate, between 0.1 and 100 (required)")
 	rumRFCreateCmd.Flags().BoolVar(&rumlogsRFEnabled, "enabled", true, "Whether the retention filter is enabled")
-	rumRFCreateCmd.MarkFlagRequired("name")
-	rumRFCreateCmd.MarkFlagRequired("event-type")
-	rumRFCreateCmd.MarkFlagRequired("sample-rate")
+	mustRequireFlag(rumRFCreateCmd, "name")
+	mustRequireFlag(rumRFCreateCmd, "event-type")
+	mustRequireFlag(rumRFCreateCmd, "sample-rate")
 
 	rumRFUpdateCmd.Flags().StringVar(&rumlogsRFName, "name", "", "Retention filter name")
 	rumRFUpdateCmd.Flags().StringVar(&rumlogsRFEventType, "event-type", "", "RUM event type: session, view, action, error, resource, long_task, vital")
@@ -96,9 +96,9 @@ func init() {
 	rumMetricsCreateCmd.Flags().StringVar(&rumlogsRMQuery, "query", "", "RUM search query filter")
 	rumMetricsCreateCmd.Flags().StringSliceVar(&rumlogsRMGroupBy, "group-by", nil, `Group-by rule(s) "path[:tag_name]", repeatable`)
 	rumMetricsCreateCmd.Flags().StringVar(&rumlogsRMUniquenessWhen, "uniqueness-when", "", "When to count updatable events: match or end (session/view event types only)")
-	rumMetricsCreateCmd.MarkFlagRequired("id")
-	rumMetricsCreateCmd.MarkFlagRequired("event-type")
-	rumMetricsCreateCmd.MarkFlagRequired("compute")
+	mustRequireFlag(rumMetricsCreateCmd, "id")
+	mustRequireFlag(rumMetricsCreateCmd, "event-type")
+	mustRequireFlag(rumMetricsCreateCmd, "compute")
 }
 
 var rumCmd = &cobra.Command{
@@ -175,7 +175,7 @@ Examples:
 
 		if verboseFlag || rumDetailed {
 			explorerURL := buildExplorerURL(c.AppURL(), "rum", rumQuery, from, to)
-			fmt.Fprintln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
+			emitln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
 		}
 
 		return printData("", result)
@@ -298,7 +298,7 @@ var rumRFListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v2/rum/applications/"+rumlogsRFApp+"/retention_filters", nil)
+		data, err := c.Get(context.Background(), "api/v2/rum/applications/"+url.PathEscape(rumlogsRFApp)+"/retention_filters", nil)
 		if err != nil {
 			return err
 		}
@@ -315,7 +315,7 @@ var rumRFGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v2/rum/applications/"+rumlogsRFApp+"/retention_filters/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v2/rum/applications/"+url.PathEscape(rumlogsRFApp)+"/retention_filters/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -332,7 +332,7 @@ var rumRFCreateCmd = &cobra.Command{
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would create retention filter %q (event_type=%s) for app %s, no changes made\n", rumlogsRFName, rumlogsRFEventType, rumlogsRFApp)
+			emitf(cmd.OutOrStdout(), "--dry-run: would create retention filter %q (event_type=%s) for app %s, no changes made\n", rumlogsRFName, rumlogsRFEventType, rumlogsRFApp)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("creating retention filter %q for RUM app %s", rumlogsRFName, rumlogsRFApp)); err != nil {
@@ -353,7 +353,7 @@ var rumRFCreateCmd = &cobra.Command{
 		}
 		body := rumlogsRetentionFilterCreateBody(f)
 
-		data, err := c.Post(context.Background(), "api/v2/rum/applications/"+rumlogsRFApp+"/retention_filters", body)
+		data, err := c.Post(context.Background(), "api/v2/rum/applications/"+url.PathEscape(rumlogsRFApp)+"/retention_filters", body)
 		if err != nil {
 			return err
 		}
@@ -371,7 +371,7 @@ var rumRFUpdateCmd = &cobra.Command{
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would update retention filter %s for app %s, no changes made\n", args[0], rumlogsRFApp)
+			emitf(cmd.OutOrStdout(), "--dry-run: would update retention filter %s for app %s, no changes made\n", args[0], rumlogsRFApp)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("updating retention filter %s for RUM app %s", args[0], rumlogsRFApp)); err != nil {
@@ -392,7 +392,7 @@ var rumRFUpdateCmd = &cobra.Command{
 		}
 		body := rumlogsRetentionFilterUpdateBody(args[0], f)
 
-		data, err := c.Patch(context.Background(), "api/v2/rum/applications/"+rumlogsRFApp+"/retention_filters/"+args[0], body)
+		data, err := c.Patch(context.Background(), "api/v2/rum/applications/"+url.PathEscape(rumlogsRFApp)+"/retention_filters/"+url.PathEscape(args[0]), body)
 		if err != nil {
 			return err
 		}
@@ -410,17 +410,17 @@ var rumRFDeleteCmd = &cobra.Command{
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would delete retention filter %s for app %s, no changes made\n", args[0], rumlogsRFApp)
+			emitf(cmd.OutOrStdout(), "--dry-run: would delete retention filter %s for app %s, no changes made\n", args[0], rumlogsRFApp)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("deleting retention filter %s for RUM app %s", args[0], rumlogsRFApp)); err != nil {
 			return err
 		}
-		if err := c.Delete(context.Background(), "api/v2/rum/applications/"+rumlogsRFApp+"/retention_filters/"+args[0]); err != nil {
+		if err := c.Delete(context.Background(), "api/v2/rum/applications/"+url.PathEscape(rumlogsRFApp)+"/retention_filters/"+url.PathEscape(args[0])); err != nil {
 			return err
 		}
 		if !quietFlag {
-			fmt.Fprintf(cmd.OutOrStdout(), "Retention filter %s deleted\n", args[0])
+			emitf(cmd.OutOrStdout(), "Retention filter %s deleted\n", args[0])
 		}
 		return nil
 	},
@@ -513,7 +513,7 @@ var rumMetricsGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v2/rum/config/metrics/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v2/rum/config/metrics/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -535,7 +535,7 @@ Examples:
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would create RUM metric %q (event_type=%s), no changes made\n", rumlogsRMID, rumlogsRMEventType)
+			emitf(cmd.OutOrStdout(), "--dry-run: would create RUM metric %q (event_type=%s), no changes made\n", rumlogsRMID, rumlogsRMEventType)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("creating RUM metric %q", rumlogsRMID)); err != nil {
@@ -581,17 +581,17 @@ var rumMetricsDeleteCmd = &cobra.Command{
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would delete RUM metric %s, no changes made\n", args[0])
+			emitf(cmd.OutOrStdout(), "--dry-run: would delete RUM metric %s, no changes made\n", args[0])
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("deleting RUM metric %s", args[0])); err != nil {
 			return err
 		}
-		if err := c.Delete(context.Background(), "api/v2/rum/config/metrics/"+args[0]); err != nil {
+		if err := c.Delete(context.Background(), "api/v2/rum/config/metrics/"+url.PathEscape(args[0])); err != nil {
 			return err
 		}
 		if !quietFlag {
-			fmt.Fprintf(cmd.OutOrStdout(), "RUM metric %s deleted\n", args[0])
+			emitf(cmd.OutOrStdout(), "RUM metric %s deleted\n", args[0])
 		}
 		return nil
 	},

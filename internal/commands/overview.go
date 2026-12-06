@@ -120,8 +120,11 @@ Examples:
 			}
 			mu.Lock()
 			var raw any
-			json.Unmarshal(data, &raw)
-			result["log_error_aggregate"] = raw
+			if err := json.Unmarshal(data, &raw); err != nil {
+				result["log_errors_error"] = "decode log aggregate: " + err.Error()
+			} else {
+				result["log_error_aggregate"] = raw
+			}
 			mu.Unlock()
 		}()
 

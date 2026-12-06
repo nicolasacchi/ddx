@@ -93,7 +93,7 @@ func (c *Client) doRateLimited(ctx context.Context, method, rawURL string, bodyB
 			continue
 		}
 		respBody, rerr := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close() // a read failure is already in rerr
 		if c.verbose {
 			fmt.Fprintf(os.Stderr, "< %d %s (%s, %s)\n", resp.StatusCode, http.StatusText(resp.StatusCode), time.Since(start).Round(time.Millisecond), humanBytes(len(respBody)))
 		}

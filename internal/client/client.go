@@ -199,9 +199,11 @@ func (c *Client) doRequest(ctx context.Context, method, rawURL string, body io.R
 	}
 
 	if c.dryRunOut != nil && isWrite(method, readOnly) {
-		fmt.Fprintf(c.dryRunOut, "--dry-run: would send %s %s, no changes made\n", method, redact.URL(rawURL))
+		// A failed write of the preview has no recovery; the request is not
+		// sent either way.
+		_, _ = fmt.Fprintf(c.dryRunOut, "--dry-run: would send %s %s, no changes made\n", method, redact.URL(rawURL))
 		if b := bytes.TrimSpace(bodyBytes); len(b) > 0 && string(b) != "null" {
-			fmt.Fprintf(c.dryRunOut, "%s\n", redact.Body(b))
+			_, _ = fmt.Fprintf(c.dryRunOut, "%s\n", redact.Body(b))
 		}
 		return nil, ErrDryRun
 	}
@@ -211,7 +213,7 @@ func (c *Client) doRequest(ctx context.Context, method, rawURL string, body io.R
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // body is fully read below
 	elapsed := time.Since(start)
 
 	respBody, err := io.ReadAll(resp.Body)

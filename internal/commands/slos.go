@@ -45,7 +45,7 @@ var slosGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v1/slo/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v1/slo/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -81,7 +81,7 @@ Without --from the window is the global default (1h).`,
 
 		params := buildSLOHistoryParams(from, to)
 
-		data, err := c.Get(context.Background(), "api/v1/slo/"+args[0]+"/history", params)
+		data, err := c.Get(context.Background(), "api/v1/slo/"+url.PathEscape(args[0])+"/history", params)
 		if err != nil {
 			return err
 		}

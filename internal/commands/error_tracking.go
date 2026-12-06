@@ -34,10 +34,10 @@ func init() {
 	etIssuesSearchCmd.Flags().StringVar(&etTrack, "persona", "backend", "Error source: backend, frontend, mobile, or all (fans out and merges all three)")
 
 	irETSetStateCmd.Flags().StringVar(&irETStateFlag, "state", "", "New state: OPEN, ACKNOWLEDGED, RESOLVED, IGNORED, EXCLUDED (required)")
-	irETSetStateCmd.MarkFlagRequired("state")
+	mustRequireFlag(irETSetStateCmd, "state")
 
 	irETAssignCmd.Flags().StringVar(&irETAssigneeFlag, "assignee", "", "Datadog user UUID, or email to resolve via GET /api/v2/users (required)")
-	irETAssignCmd.MarkFlagRequired("assignee")
+	mustRequireFlag(irETAssignCmd, "assignee")
 }
 
 var errorTrackingCmd = &cobra.Command{
@@ -286,7 +286,7 @@ var etIssuesGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v2/error-tracking/issues/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v2/error-tracking/issues/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -379,7 +379,7 @@ var irETSetStateCmd = &cobra.Command{
 		}
 
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would set issue %s state to %s, no changes made\n", args[0], state)
+			emitf(cmd.OutOrStdout(), "--dry-run: would set issue %s state to %s, no changes made\n", args[0], state)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("setting issue %s state to %s", args[0], state)); err != nil {
@@ -392,7 +392,7 @@ var irETSetStateCmd = &cobra.Command{
 		}
 
 		body := irBuildIssueStateBody(args[0], state)
-		data, err := c.Put(context.Background(), "api/v2/error-tracking/issues/"+args[0]+"/state", body)
+		data, err := c.Put(context.Background(), "api/v2/error-tracking/issues/"+url.PathEscape(args[0])+"/state", body)
 		if err != nil {
 			return err
 		}
@@ -406,7 +406,7 @@ var irETAssignCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would assign issue %s to %s, no changes made\n", args[0], irETAssigneeFlag)
+			emitf(cmd.OutOrStdout(), "--dry-run: would assign issue %s to %s, no changes made\n", args[0], irETAssigneeFlag)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("assigning issue %s to %s", args[0], irETAssigneeFlag)); err != nil {
@@ -424,7 +424,7 @@ var irETAssignCmd = &cobra.Command{
 		}
 
 		body := irBuildIssueAssigneeBody(assigneeID)
-		data, err := c.Put(context.Background(), "api/v2/error-tracking/issues/"+args[0]+"/assignee", body)
+		data, err := c.Put(context.Background(), "api/v2/error-tracking/issues/"+url.PathEscape(args[0])+"/assignee", body)
 		if err != nil {
 			return err
 		}

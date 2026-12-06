@@ -78,7 +78,7 @@ var monitorsGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v1/monitor/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v1/monitor/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -138,13 +138,13 @@ var monitorsMuteCmd = &cobra.Command{
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would mute monitor %s, no changes made\n", args[0])
+			emitf(cmd.OutOrStdout(), "--dry-run: would mute monitor %s, no changes made\n", args[0])
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("muting monitor %s", args[0])); err != nil {
 			return err
 		}
-		data, err := c.Post(context.Background(), "api/v1/monitor/"+args[0]+"/mute", nil)
+		data, err := c.Post(context.Background(), "api/v1/monitor/"+url.PathEscape(args[0])+"/mute", nil)
 		if err != nil {
 			return err
 		}
@@ -161,7 +161,7 @@ var monitorsUnmuteCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Post(context.Background(), "api/v1/monitor/"+args[0]+"/unmute", nil)
+		data, err := c.Post(context.Background(), "api/v1/monitor/"+url.PathEscape(args[0])+"/unmute", nil)
 		if err != nil {
 			return err
 		}
@@ -179,17 +179,17 @@ var monitorsDeleteCmd = &cobra.Command{
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would delete monitor %s, no changes made\n", args[0])
+			emitf(cmd.OutOrStdout(), "--dry-run: would delete monitor %s, no changes made\n", args[0])
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("deleting monitor %s", args[0])); err != nil {
 			return err
 		}
-		if err := c.Delete(context.Background(), "api/v1/monitor/"+args[0]); err != nil {
+		if err := c.Delete(context.Background(), "api/v1/monitor/"+url.PathEscape(args[0])); err != nil {
 			return err
 		}
 		if !quietFlag {
-			fmt.Fprintf(cmd.OutOrStdout(), "Monitor %s deleted\n", args[0])
+			emitf(cmd.OutOrStdout(), "Monitor %s deleted\n", args[0])
 		}
 		return nil
 	},

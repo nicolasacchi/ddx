@@ -117,7 +117,7 @@ func TestLoadCredentialsPrecedence(t *testing.T) {
 			name:    "env api key without app key does not borrow the default project's app key",
 			config:  twoProjects,
 			env:     map[string]string{"DD_API_KEY": "env-api"},
-			wantErr: "App key required",
+			wantErr: "app key required",
 		},
 		{
 			name:    "default project with env app key and site overrides",
@@ -189,7 +189,7 @@ func TestLoadCredentialsPrecedence(t *testing.T) {
 			name:    "project missing its app key",
 			config:  "[projects.half]\napi_key = \"a\"\n",
 			project: "half",
-			wantErr: "App key required",
+			wantErr: "app key required",
 		},
 	}
 	for _, tc := range cases {

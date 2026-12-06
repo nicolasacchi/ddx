@@ -124,7 +124,7 @@ var servicesListCmd = &cobra.Command{
 			allItems = []json.RawMessage{}
 		}
 		if !quietFlag {
-			fmt.Fprintf(cmd.ErrOrStderr(), "services: %d total\n", len(allItems))
+			emitf(cmd.ErrOrStderr(), "services: %d total\n", len(allItems))
 		}
 		out, _ := json.Marshal(allItems)
 		return printData("", out)
@@ -144,7 +144,7 @@ var servicesGetCmd = &cobra.Command{
 		params := url.Values{}
 		params.Set("schema_version", "v2.2")
 
-		data, err := c.Get(context.Background(), "api/v2/services/definitions/"+args[0], params)
+		data, err := c.Get(context.Background(), "api/v2/services/definitions/"+url.PathEscape(args[0]), params)
 		if err != nil {
 			return err
 		}
@@ -225,7 +225,8 @@ func printMermaid(service, direction string, data json.RawMessage) error {
 		var wrapper map[string]json.RawMessage
 		if json.Unmarshal(data, &wrapper) == nil {
 			for _, v := range wrapper {
-				json.Unmarshal(v, &deps)
+				// Best effort: an unrecognised shape leaves deps empty.
+				_ = json.Unmarshal(v, &deps)
 				break
 			}
 		}

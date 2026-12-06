@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -29,7 +30,7 @@ func init() {
 
 	tracesSearchCmd.Flags().StringVar(&tracesQuery, "query", "", "Span search query (e.g., service:web status:error)")
 	tracesSearchCmd.Flags().StringVar(&tracesCustomAttr, "custom-attrs", "", "Comma-separated wildcard patterns over custom attribute keys (dotted paths under attributes.custom, * matches any run), e.g. \"http.*,peer.hostname\" or \"peer\" (whole subtree); keeps only matching custom attributes")
-	tracesSearchCmd.MarkFlagRequired("query")
+	mustRequireFlag(tracesSearchCmd, "query")
 
 	tracesListCmd.Flags().StringVar(&tracesService, "service", "", "Filter by service name")
 }
@@ -71,7 +72,7 @@ Examples:
 
 		if verboseFlag {
 			explorerURL := buildExplorerURL(c.AppURL(), "traces", tracesQuery, from, to)
-			fmt.Fprintln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
+			emitln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
 		}
 
 		return printData("", filterSpanCustomAttrs(extractWithMeta(data, "spans"), tracesCustomAttr))
@@ -246,11 +247,11 @@ Examples:
 		// Show explorer URL
 		if verboseFlag {
 			explorerURL := buildExplorerURL(c.AppURL(), "traces", "trace_id:"+args[0], from, to)
-			fmt.Fprintln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
+			emitln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
 		}
 
 		if !quietFlag {
-			fmt.Fprintf(cmd.ErrOrStderr(), "tip: for a hierarchical span tree, use `ddx traces waterfall %s`\n", args[0])
+			emitf(cmd.ErrOrStderr(), "tip: for a hierarchical span tree, use `ddx traces waterfall %s`\n", args[0])
 		}
 
 		return printData("", spans)
@@ -376,7 +377,7 @@ Examples:
 			return err
 		}
 
-		data, err := c.Get(context.Background(), "api/v2/trace/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v2/trace/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -387,7 +388,7 @@ Examples:
 		}
 
 		if resp.Data.Attributes.IsTruncated {
-			fmt.Fprintln(cmd.ErrOrStderr(), "traces waterfall: response truncated by Datadog (payload exceeded max size) — some spans may be missing")
+			emitln(cmd.ErrOrStderr(), "traces waterfall: response truncated by Datadog (payload exceeded max size) — some spans may be missing")
 		}
 
 		totalSpans := len(resp.Data.Attributes.Spans)
@@ -397,7 +398,7 @@ Examples:
 			count := 0
 			tree := tracesscalarNodeToJSON(root, limitFlag, &count)
 			if limitFlag > 0 && count < totalSpans {
-				fmt.Fprintf(cmd.ErrOrStderr(), "traces waterfall: rendered %d of %d spans (--limit %d)\n", count, totalSpans, limitFlag)
+				emitf(cmd.ErrOrStderr(), "traces waterfall: rendered %d of %d spans (--limit %d)\n", count, totalSpans, limitFlag)
 			}
 			out, err := json.Marshal(tree)
 			if err != nil {
@@ -408,9 +409,9 @@ Examples:
 
 		text, rendered, truncated := tracesscalarRenderWaterfallText(root, limitFlag)
 		if truncated {
-			fmt.Fprintf(cmd.ErrOrStderr(), "traces waterfall: rendered %d of %d spans (--limit %d)\n", rendered, totalSpans, limitFlag)
+			emitf(cmd.ErrOrStderr(), "traces waterfall: rendered %d of %d spans (--limit %d)\n", rendered, totalSpans, limitFlag)
 		}
-		fmt.Fprint(cmd.OutOrStdout(), text)
+		emit(cmd.OutOrStdout(), text)
 		return nil
 	},
 }

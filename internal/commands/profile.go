@@ -430,11 +430,11 @@ Examples:
 			}
 			out = profilerBuildFunctionDiff(beforeFns, afterFns, beforeLabel, afterLabel, profileType, profileTopN, beforeWindow.Metadata, afterWindow.Metadata)
 		default: // "endpoint"
-			beforeEndpoints, _, err := extractEndpointValues(beforeRaw)
+			beforeEndpoints, err := extractEndpointValues(beforeRaw)
 			if err != nil {
 				return fmt.Errorf("before parse: %w", err)
 			}
-			afterEndpoints, _, err := extractEndpointValues(afterRaw)
+			afterEndpoints, err := extractEndpointValues(afterRaw)
 			if err != nil {
 				return fmt.Errorf("after parse: %w", err)
 			}
@@ -792,13 +792,13 @@ func printProfileSummaryView(raw json.RawMessage) error {
 // ----------------------------------------------------------------------------
 
 // extractEndpointValues parses a raw aggregate response and returns the
-// endpointValues map plus the metadata for context.
-func extractEndpointValues(raw json.RawMessage) (map[string]float64, json.RawMessage, error) {
+// endpointValues map.
+func extractEndpointValues(raw json.RawMessage) (map[string]float64, error) {
 	var resp aggregateResponse
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return resp.EndpointValues, resp.Metadata, nil
+	return resp.EndpointValues, nil
 }
 
 // diffRow is one row in the diff table.

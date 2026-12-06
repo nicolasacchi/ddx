@@ -22,15 +22,15 @@ func init() {
 
 	apmStatsCmd.Flags().StringVar(&apmService, "service", "", "Service name (required)")
 	apmStatsCmd.Flags().StringVar(&apmEnv, "env", "production", "Environment")
-	apmStatsCmd.MarkFlagRequired("service")
+	mustRequireFlag(apmStatsCmd, "service")
 
 	apmEndpointsCmd.Flags().StringVar(&apmService, "service", "", "Service name (required)")
 	apmEndpointsCmd.Flags().StringVar(&apmEnv, "env", "production", "Environment")
-	apmEndpointsCmd.MarkFlagRequired("service")
+	mustRequireFlag(apmEndpointsCmd, "service")
 
 	apmErrorsCmd.Flags().StringVar(&apmService, "service", "", "Service name (required)")
 	apmErrorsCmd.Flags().StringVar(&apmEnv, "env", "production", "Environment")
-	apmErrorsCmd.MarkFlagRequired("service")
+	mustRequireFlag(apmErrorsCmd, "service")
 
 	apmDependenciesCmd.Flags().StringVar(&apmService, "service", "", "Service name (omit for the dependency map of all services)")
 	apmDependenciesCmd.Flags().StringVar(&apmEnv, "env", "production", "Environment")

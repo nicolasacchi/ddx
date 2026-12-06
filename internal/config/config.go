@@ -169,7 +169,7 @@ func LoadCredentials(apiKeyFlag, appKeyFlag, siteFlag, projectFlag string) (*Cre
 		return nil, fmt.Errorf("API key required: use --api-key flag, DD_API_KEY env var, or run 'ddx config add'")
 	}
 	if creds.AppKey == "" {
-		return nil, fmt.Errorf("App key required: use --app-key flag, DD_APP_KEY env var, or run 'ddx config add'")
+		return nil, fmt.Errorf("app key required: use --app-key flag, DD_APP_KEY env var, or run 'ddx config add'")
 	}
 
 	return creds, nil

@@ -45,7 +45,7 @@ var scGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v2/services/definitions/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v2/services/definitions/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}

@@ -175,6 +175,10 @@ ddx metrics submit --metric custom.gauge --value 42 --tags "env:prod"
 
 `sum:` applied to a gauge performs a sum temporal rollup and inflates results — a mistake worth flagging. By default `metrics query` prints `warning: <query>: sum: on a gauge applies a sum temporal rollup and inflates results - use avg:/max:, or as_count() on counters` to stderr and proceeds; `--strict-types` turns that into a hard error instead.
 
+**metrics submit** posts one gauge point to the v2 intake (`POST /api/v2/series`): `{"series":[{"metric":..,"type":3,"points":[{"timestamp":<now, POSIX seconds>,"value":..}],"tags":[..]}]}` (`metricsSubmitBody`). v2 points are objects with an explicit timestamp — the v1 `[[ts, value]]` tuples and "0 means now" do not apply, and the API drops points older than an hour.
+
+**metrics context** fails with the API error when its lookups fail (wrong metric name, missing scope) instead of printing a bare `{"metric": ...}`; with `--include-assets`, a single failed lookup is reported in the output as `tags_error` / `related_assets_error` next to the part that worked.
+
 **metrics scalar** — one aggregated number per group (Query Value/Table/Toplist widgets), as opposed to `query`'s timeseries:
 
 ```bash
@@ -758,10 +762,14 @@ ddx security signals --query "status:high" --from 24h
 ```bash
 ddx users list
 ddx tags list
-ddx cicd pipelines
+ddx tags hosts my-host
+ddx cicd pipelines --from 24h
+ddx cicd tests --query "@test.status:fail" --from 7d --limit 100
 ddx cases list
 ddx cloud aws
 ```
+
+`cicd pipelines`/`cicd tests` (`GET /api/v2/ci/pipelines/events`, `GET /api/v2/ci/tests/events`) send the global `--from`/`--to` window as `filter[from]`/`filter[to]` and `--limit` as `page[limit]` (`cicdParams`); without them the API silently applies its own defaults (`page[limit]` is 10).
 
 ### cost
 
@@ -936,6 +944,7 @@ internal/
   ratelimit/                  cross-process flock rate limiter (bucket state under XDG_STATE_HOME)
   commands/root.go            Root command, global flags, getClient()
   commands/confirm.go         requireConfirm()/dryRun() — the write-safety gate
+  commands/emit.go            emitf/emitln/emit (user-facing text) + mustRequireFlag (panics on a flag-name typo)
   commands/paginate.go         paginateOffset() — shared offset-pagination loop (v1 start/count, v2 page[offset]/page[size])
   commands/querysplit.go       splitQueriesTopLevel() — comma-split outside {}/()/quotes, shared by metrics/cost query --queries/--formulas
   commands/logs_config.go      logs metrics/archives/destinations config groups (new)
@@ -952,6 +961,14 @@ internal/
   sqlparse/sqlparse_test.go   Parser tests
   timeparse/timeparse.go      Relative/absolute/epoch time parsing (now-X, now+X, UTC dates)
 ```
+
+## Conventions
+
+- **URL path segments** built from arguments or flags (IDs, metric names, hostnames, app IDs) go through `url.PathEscape` — an ID can never change the endpoint or add a query string (`TestPathSegmentsAreEscaped`).
+- **User-facing text** to `cmd.OutOrStdout()`/`cmd.ErrOrStderr()` uses `emitf`/`emitln`/`emit`, not bare `fmt.Fprintf` (errcheck); data goes through `printData`.
+- **Required flags** use `mustRequireFlag(cmd, "a", "b")` rather than an unchecked `cmd.MarkFlagRequired`.
+- **Lint is a blocking CI step** (`.golangci.yml`, golangci-lint v2: errcheck, govet, ineffassign, staticcheck, unused, bodyclose, misspell, unconvert, unparam). Run `make lint` before pushing; the binary must be built with a Go version >= the one in `go.mod`.
+- **New commands get a request test**: add a row to `TestCommandRequests` (`internal/commands/requests_test.go`), which runs the real cobra command against a capturing transport and pins method, path, query and body.
 
 ## HTTP Client
 

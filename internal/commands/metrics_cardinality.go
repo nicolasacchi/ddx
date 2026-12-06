@@ -79,8 +79,8 @@ func init() {
 	cardinalityTagsSetCmd.Flags().StringVar(&cardinalityTagsSetTags, "tags", "", "Comma-separated tag keys to make queryable (required)")
 	cardinalityTagsSetCmd.Flags().BoolVar(&cardinalityTagsSetExcludeTagsMode, "exclude-tags-mode", false, "Treat --tags as a deny-list instead of an allow-list")
 	cardinalityTagsSetCmd.Flags().BoolVar(&cardinalityTagsSetIncludePercentiles, "include-percentiles", false, "Include percentile aggregations (distribution metrics only)")
-	cardinalityTagsSetCmd.MarkFlagRequired("metric-type")
-	cardinalityTagsSetCmd.MarkFlagRequired("tags")
+	mustRequireFlag(cardinalityTagsSetCmd, "metric-type")
+	mustRequireFlag(cardinalityTagsSetCmd, "tags")
 
 	cardinalityTagRulesListCmd.Flags().StringVar(&cardinalityRuleListSearch, "search", "", "Substring filter on rule name")
 	cardinalityTagRulesListCmd.Flags().IntVar(&cardinalityRuleListOffset, "offset", 0, "Page offset from the start of the list")
@@ -90,8 +90,8 @@ func init() {
 	cardinalityTagRulesCreateCmd.Flags().StringVar(&cardinalityRuleCreateIgnoredMatches, "ignored-metric-name-matches", "", "Comma-separated metric name prefixes excluded from the rule's scope")
 	cardinalityTagRulesCreateCmd.Flags().StringVar(&cardinalityRuleCreateTags, "tags", "", "Comma-separated tag keys managed by this rule")
 	cardinalityTagRulesCreateCmd.Flags().BoolVar(&cardinalityRuleCreateExcludeTagsMode, "exclude-tags-mode", false, "Exclude the listed tags and index all others, instead of only indexing the listed tags")
-	cardinalityTagRulesCreateCmd.MarkFlagRequired("name")
-	cardinalityTagRulesCreateCmd.MarkFlagRequired("metric-name-matches")
+	mustRequireFlag(cardinalityTagRulesCreateCmd, "name")
+	mustRequireFlag(cardinalityTagRulesCreateCmd, "metric-name-matches")
 
 	cardinalityTagRulesUpdateCmd.Flags().StringVar(&cardinalityRuleUpdateName, "name", "", "Human-readable rule name")
 	cardinalityTagRulesUpdateCmd.Flags().StringVar(&cardinalityRuleUpdateMetricMatches, "metric-name-matches", "", "Comma-separated metric name glob patterns this rule applies to")
@@ -289,7 +289,7 @@ Examples:
 		}
 
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would set tag configuration for metric %q (metric_type=%s, tags=%v), no changes made\n", metric, cardinalityTagsSetMetricType, tags)
+			emitf(cmd.OutOrStdout(), "--dry-run: would set tag configuration for metric %q (metric_type=%s, tags=%v), no changes made\n", metric, cardinalityTagsSetMetricType, tags)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("setting tag configuration for metric %q", metric)); err != nil {
@@ -341,7 +341,7 @@ var cardinalityTagsDeleteCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		metric := args[0]
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would delete tag configuration for metric %q, no changes made\n", metric)
+			emitf(cmd.OutOrStdout(), "--dry-run: would delete tag configuration for metric %q, no changes made\n", metric)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("deleting tag configuration for metric %q", metric)); err != nil {
@@ -356,7 +356,7 @@ var cardinalityTagsDeleteCmd = &cobra.Command{
 			return err
 		}
 		if !quietFlag {
-			fmt.Fprintf(cmd.OutOrStdout(), "Tag configuration for metric %q deleted\n", metric)
+			emitf(cmd.OutOrStdout(), "Tag configuration for metric %q deleted\n", metric)
 		}
 		return nil
 	},
@@ -416,7 +416,7 @@ var cardinalityTagRulesGetCmd = &cobra.Command{
 			return err
 		}
 
-		data, err := c.Get(context.Background(), "api/v2/metrics/tag-indexing-rules/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v2/metrics/tag-indexing-rules/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -469,7 +469,7 @@ Example:
 		metricNameMatches := splitComma(cardinalityRuleCreateMetricMatches)
 
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would create tag indexing rule %q (metric_name_matches=%v), no changes made\n", name, metricNameMatches)
+			emitf(cmd.OutOrStdout(), "--dry-run: would create tag indexing rule %q (metric_name_matches=%v), no changes made\n", name, metricNameMatches)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("creating tag indexing rule %q", name)); err != nil {
@@ -516,7 +516,7 @@ rule returns 409 — use "tag-rules reorder" for atomic re-sequencing.`,
 		id := args[0]
 
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would update tag indexing rule %s, no changes made\n", id)
+			emitf(cmd.OutOrStdout(), "--dry-run: would update tag indexing rule %s, no changes made\n", id)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("updating tag indexing rule %s", id)); err != nil {
@@ -559,7 +559,7 @@ rule returns 409 — use "tag-rules reorder" for atomic re-sequencing.`,
 		}
 
 		body := cardinalityBuildTagIndexingRuleBody(namePtr, metricMatchesPtr, ignoredPtr, tagsPtr, excludePtr, ruleOrderPtr)
-		data, err := c.Put(context.Background(), "api/v2/metrics/tag-indexing-rules/"+id, body)
+		data, err := c.Put(context.Background(), "api/v2/metrics/tag-indexing-rules/"+url.PathEscape(id), body)
 		if err != nil {
 			return err
 		}
@@ -577,7 +577,7 @@ dense and 1-based.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		id := args[0]
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would delete tag indexing rule %s, no changes made\n", id)
+			emitf(cmd.OutOrStdout(), "--dry-run: would delete tag indexing rule %s, no changes made\n", id)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("deleting tag indexing rule %s", id)); err != nil {
@@ -588,11 +588,11 @@ dense and 1-based.`,
 		if err != nil {
 			return err
 		}
-		if err := c.Delete(context.Background(), "api/v2/metrics/tag-indexing-rules/"+id); err != nil {
+		if err := c.Delete(context.Background(), "api/v2/metrics/tag-indexing-rules/"+url.PathEscape(id)); err != nil {
 			return err
 		}
 		if !quietFlag {
-			fmt.Fprintf(cmd.OutOrStdout(), "Tag indexing rule %s deleted\n", id)
+			emitf(cmd.OutOrStdout(), "Tag indexing rule %s deleted\n", id)
 		}
 		return nil
 	},
@@ -609,7 +609,7 @@ Example:
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would reorder %d tag indexing rules to %v, no changes made\n", len(args), args)
+			emitf(cmd.OutOrStdout(), "--dry-run: would reorder %d tag indexing rules to %v, no changes made\n", len(args), args)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("reordering %d tag indexing rules", len(args))); err != nil {
@@ -626,7 +626,7 @@ Example:
 			return err
 		}
 		if !quietFlag {
-			fmt.Fprintf(cmd.OutOrStdout(), "Reordered %d tag indexing rules\n", len(args))
+			emitf(cmd.OutOrStdout(), "Reordered %d tag indexing rules\n", len(args))
 		}
 		return nil
 	},
