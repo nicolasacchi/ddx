@@ -70,7 +70,7 @@ Examples:
 		}
 
 		if verboseFlag {
-			explorerURL := buildExplorerURL("traces", tracesQuery, from, to)
+			explorerURL := buildExplorerURL(c.AppURL(), "traces", tracesQuery, from, to)
 			fmt.Fprintln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
 		}
 
@@ -245,7 +245,7 @@ Examples:
 
 		// Show explorer URL
 		if verboseFlag {
-			explorerURL := buildExplorerURL("traces", "trace_id:"+args[0], from, to)
+			explorerURL := buildExplorerURL(c.AppURL(), "traces", "trace_id:"+args[0], from, to)
 			fmt.Fprintln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
 		}
 

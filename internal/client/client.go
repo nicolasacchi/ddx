@@ -35,6 +35,7 @@ type Client struct {
 	http       *http.Client
 	apiKey     string
 	appKey     string
+	site       string
 	baseURL    string
 	verbose    bool
 	maxRetries int
@@ -53,11 +54,15 @@ type Client struct {
 // New creates a Datadog API client. The site parameter determines the base URL
 // (e.g., "datadoghq.eu" → "https://api.datadoghq.eu").
 func New(apiKey, appKey, site string, verbose bool) *Client {
+	if site == "" {
+		site = "datadoghq.eu"
+	}
 	baseURL := siteToBaseURL(site)
 	return &Client{
 		http:       &http.Client{Timeout: Timeout},
 		apiKey:     apiKey,
 		appKey:     appKey,
+		site:       site,
 		baseURL:    baseURL,
 		verbose:    verbose,
 		maxRetries: MaxRetries,
@@ -75,6 +80,17 @@ func siteToBaseURL(site string) string {
 		return "https://api." + site
 	}
 	return "https://" + site
+}
+
+// AppURL returns the base URL of the Datadog web UI for the client's site
+// ("datadoghq.com" → "https://app.datadoghq.com"), for deep links. A site
+// given as an API host ("api.ddog-gov.com") maps to its "app." sibling.
+func (c *Client) AppURL() string {
+	site := strings.TrimPrefix(c.site, "api.")
+	if strings.HasPrefix(site, "app.") {
+		return "https://" + site
+	}
+	return "https://app." + site
 }
 
 // SetDryRun puts the client in dry-run mode: state-changing requests are

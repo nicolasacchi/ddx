@@ -1,9 +1,13 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 	cliconfig "github.com/nicolasacchi/clicore/config"
@@ -28,6 +32,11 @@ func configFilePath() (string, error) {
 	return filepath.Join(home, ".config", "ddx", "config.toml"), nil
 }
 
+// ErrNoConfig is returned by loadConfigFile when the config file does not
+// exist. Callers tell it apart from a file that exists but cannot be read or
+// parsed: the first is "nothing configured yet", the second must be reported.
+var ErrNoConfig = errors.New("no config file found")
+
 func loadConfigFile() (*Config, error) {
 	path, err := configFilePath()
 	if err != nil {
@@ -35,9 +44,25 @@ func loadConfigFile() (*Config, error) {
 	}
 	var cfg Config
 	if _, err := toml.DecodeFile(path, &cfg); err != nil {
-		return nil, err
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, ErrNoConfig
+		}
+		return nil, fmt.Errorf("config file %s: %w", path, err)
 	}
 	return &cfg, nil
+}
+
+// projectNames lists the configured project names, sorted, for error messages.
+func projectNames(cfg *Config) string {
+	if cfg == nil || len(cfg.Projects) == 0 {
+		return "none configured"
+	}
+	names := make([]string, 0, len(cfg.Projects))
+	for name := range cfg.Projects {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return "available: " + strings.Join(names, ", ")
 }
 
 func saveConfigFile(cfg *Config) error {
@@ -50,22 +75,24 @@ func saveConfigFile(cfg *Config) error {
 	return cliconfig.SaveTOML(path, cfg)
 }
 
-func resolveProject(cfg *Config, projectFlag string) *Project {
+// resolveProject returns the project named by --project, else the
+// default_project, else nil when neither is set. A name that is not in the
+// config is an error (never a silent fall-through to "no credentials").
+func resolveProject(cfg *Config, projectFlag string) (*Project, error) {
 	if cfg == nil {
-		return nil
+		return nil, nil
 	}
-	if projectFlag != "" && cfg.Projects != nil {
-		if p, ok := cfg.Projects[projectFlag]; ok {
-			return p
-		}
-		return nil
+	name, source := projectFlag, "project"
+	if name == "" {
+		name, source = cfg.DefaultProject, "default_project"
 	}
-	if cfg.DefaultProject != "" && cfg.Projects != nil {
-		if p, ok := cfg.Projects[cfg.DefaultProject]; ok {
-			return p
-		}
+	if name == "" {
+		return nil, nil
 	}
-	return nil
+	if p, ok := cfg.Projects[name]; ok && p != nil {
+		return p, nil
+	}
+	return nil, fmt.Errorf("%s %q not found in config (%s)", source, name, projectNames(cfg))
 }
 
 // Credentials holds resolved API key, App key, and site.
@@ -75,39 +102,64 @@ type Credentials struct {
 	Site   string
 }
 
-// LoadCredentials resolves credentials from flag > env > config file.
-func LoadCredentials(apiKeyFlag, appKeyFlag, siteFlag, projectFlag string) (*Credentials, error) {
-	creds := &Credentials{}
+// firstNonEmpty returns the first non-empty value.
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
 
-	// API Key
+// LoadCredentials resolves credentials. Per field, first non-empty wins:
+//
+//  1. --api-key / --app-key / --site flags
+//  2. the project named by an explicit --project flag
+//  3. DD_API_KEY / DD_APP_KEY / DD_SITE env vars
+//  4. the config file's default_project (only when no API key came from a
+//     flag or the environment, so ambient env keys are never mixed with
+//     another org's stored app key or site)
+//
+// An explicit --project beats the environment on purpose: typing
+// "--project staging" with production keys exported in the shell must not
+// silently talk to production. An unknown --project, an unknown
+// default_project and an unreadable/malformed config file are errors.
+func LoadCredentials(apiKeyFlag, appKeyFlag, siteFlag, projectFlag string) (*Credentials, error) {
+	envAPI, envApp, envSite := os.Getenv("DD_API_KEY"), os.Getenv("DD_APP_KEY"), os.Getenv("DD_SITE")
+
+	var project *Project
 	switch {
-	case apiKeyFlag != "":
-		creds.APIKey = apiKeyFlag
-	case os.Getenv("DD_API_KEY") != "":
-		creds.APIKey = os.Getenv("DD_API_KEY")
-	default:
+	case projectFlag != "":
 		cfg, err := loadConfigFile()
-		if err == nil {
-			if p := resolveProject(cfg, projectFlag); p != nil {
-				creds.APIKey = p.APIKey
-				creds.AppKey = p.AppKey
-				creds.Site = p.Site
-			}
+		if err != nil {
+			return nil, fmt.Errorf("--project %q: %w", projectFlag, err)
+		}
+		if project, err = resolveProject(cfg, projectFlag); err != nil {
+			return nil, err
+		}
+	case apiKeyFlag == "" && envAPI == "":
+		cfg, err := loadConfigFile()
+		if err != nil && !errors.Is(err, ErrNoConfig) {
+			return nil, err
+		}
+		if project, err = resolveProject(cfg, ""); err != nil {
+			return nil, err
 		}
 	}
 
-	// App Key (override if flag/env set)
-	if appKeyFlag != "" {
-		creds.AppKey = appKeyFlag
-	} else if v := os.Getenv("DD_APP_KEY"); v != "" {
-		creds.AppKey = v
-	}
-
-	// Site (override if flag/env set)
-	if siteFlag != "" {
-		creds.Site = siteFlag
-	} else if v := os.Getenv("DD_SITE"); v != "" {
-		creds.Site = v
+	creds := &Credentials{}
+	if projectFlag != "" {
+		creds.APIKey = firstNonEmpty(apiKeyFlag, project.APIKey, envAPI)
+		creds.AppKey = firstNonEmpty(appKeyFlag, project.AppKey, envApp)
+		creds.Site = firstNonEmpty(siteFlag, project.Site, envSite)
+	} else {
+		if project == nil {
+			project = &Project{}
+		}
+		creds.APIKey = firstNonEmpty(apiKeyFlag, envAPI, project.APIKey)
+		creds.AppKey = firstNonEmpty(appKeyFlag, envApp, project.AppKey)
+		creds.Site = firstNonEmpty(siteFlag, envSite, project.Site)
 	}
 	if creds.Site == "" {
 		creds.Site = "datadoghq.eu"
@@ -125,8 +177,13 @@ func LoadCredentials(apiKeyFlag, appKeyFlag, siteFlag, projectFlag string) (*Cre
 
 func AddProject(name, apiKey, appKey, site string) error {
 	cfg, err := loadConfigFile()
+	if errors.Is(err, ErrNoConfig) {
+		cfg, err = &Config{}, nil
+	}
 	if err != nil {
-		cfg = &Config{}
+		// The file exists but cannot be read: refuse to overwrite it (it may
+		// hold other projects' credentials).
+		return err
 	}
 	if cfg.Projects == nil {
 		cfg.Projects = make(map[string]*Project)
@@ -145,7 +202,7 @@ func AddProject(name, apiKey, appKey, site string) error {
 func RemoveProject(name string) error {
 	cfg, err := loadConfigFile()
 	if err != nil {
-		return fmt.Errorf("no config file found")
+		return err
 	}
 	if cfg.Projects == nil {
 		return fmt.Errorf("project %q not found", name)
@@ -155,10 +212,12 @@ func RemoveProject(name string) error {
 	}
 	delete(cfg.Projects, name)
 	if cfg.DefaultProject == name {
+		// Deterministic successor: the alphabetically first remaining project.
 		cfg.DefaultProject = ""
 		for k := range cfg.Projects {
-			cfg.DefaultProject = k
-			break
+			if cfg.DefaultProject == "" || k < cfg.DefaultProject {
+				cfg.DefaultProject = k
+			}
 		}
 	}
 	if len(cfg.Projects) == 0 {
@@ -170,7 +229,7 @@ func RemoveProject(name string) error {
 func SetDefaultProject(name string) error {
 	cfg, err := loadConfigFile()
 	if err != nil {
-		return fmt.Errorf("no config file found")
+		return err
 	}
 	if cfg.Projects == nil {
 		return fmt.Errorf("project %q not found", name)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -69,8 +70,8 @@ Examples:
 		body := map[string]any{
 			"filter": map[string]any{
 				"query": logsQuery,
-				"from":  fmt.Sprintf("%d000", from), // milliseconds
-				"to":    fmt.Sprintf("%d000", to),
+				"from":  strconv.FormatInt(from*1000, 10), // milliseconds
+				"to":    strconv.FormatInt(to*1000, 10),
 			},
 			"sort": logsSort,
 			"page": map[string]any{
@@ -104,7 +105,7 @@ Examples:
 
 		// Show explorer URL in verbose mode
 		if verboseFlag {
-			explorerURL := buildExplorerURL("logs", logsQuery, from, to)
+			explorerURL := buildExplorerURL(c.AppURL(), "logs", logsQuery, from, to)
 			fmt.Fprintln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
 		}
 

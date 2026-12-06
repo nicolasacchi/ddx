@@ -157,8 +157,8 @@ Examples:
 		body := map[string]any{
 			"filter": map[string]any{
 				"query": rumQuery,
-				"from":  fmt.Sprintf("%d000", from),
-				"to":    fmt.Sprintf("%d000", to),
+				"from":  strconv.FormatInt(from*1000, 10),
+				"to":    strconv.FormatInt(to*1000, 10),
 			},
 			"sort": "-timestamp",
 			"page": map[string]any{
@@ -174,7 +174,7 @@ Examples:
 		result := extractWithMeta(data, "rum")
 
 		if verboseFlag || rumDetailed {
-			explorerURL := buildExplorerURL("rum", rumQuery, from, to)
+			explorerURL := buildExplorerURL(c.AppURL(), "rum", rumQuery, from, to)
 			fmt.Fprintln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
 		}
 
@@ -202,8 +202,8 @@ var rumSessionsCmd = &cobra.Command{
 
 		params := url.Values{}
 		params.Set("filter[query]", rumQuery)
-		params.Set("filter[from]", strconv.FormatInt(from, 10)+"000")
-		params.Set("filter[to]", strconv.FormatInt(to, 10)+"000")
+		params.Set("filter[from]", strconv.FormatInt(from*1000, 10))
+		params.Set("filter[to]", strconv.FormatInt(to*1000, 10))
 		params.Set("page[limit]", strconv.Itoa(limitFlag))
 
 		data, err := c.Get(context.Background(), "api/v2/rum/events", params)
@@ -266,8 +266,8 @@ func rumlogsBuildAggregateBody(query, compute, groupBy string, from, to int64, l
 	body := map[string]any{
 		"filter": map[string]any{
 			"query": query,
-			"from":  fmt.Sprintf("%d000", from),
-			"to":    fmt.Sprintf("%d000", to),
+			"from":  strconv.FormatInt(from*1000, 10),
+			"to":    strconv.FormatInt(to*1000, 10),
 		},
 		"compute": []map[string]any{computeObj},
 	}

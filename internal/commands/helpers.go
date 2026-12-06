@@ -90,14 +90,10 @@ func extractWithMetaTo(w io.Writer, raw json.RawMessage, cmd string, limit int) 
 	return raw
 }
 
-// buildExplorerURL constructs a deep link to the Datadog UI.
-func buildExplorerURL(explorer, query string, from, to int64) string {
-	site := os.Getenv("DD_SITE")
-	if site == "" {
-		site = "datadoghq.eu"
-	}
-	base := "https://app." + site
-
+// buildExplorerURL constructs a deep link to the Datadog UI. base is the web
+// UI root for the resolved site (client.AppURL), so links follow --site, the
+// project's site and DD_SITE alike.
+func buildExplorerURL(base, explorer, query string, from, to int64) string {
 	q := url.QueryEscape(query)
 	fromMs := fmt.Sprintf("%d", from*1000)
 	toMs := fmt.Sprintf("%d", to*1000)
