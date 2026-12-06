@@ -78,15 +78,15 @@ func extractWithMetaTo(w io.Writer, raw json.RawMessage, cmd string, limit int, 
 			total = wrapper.Meta.Page.TotalFiltered
 		}
 		if total > 0 && !quiet {
-			fmt.Fprintf(w, "%s: %d total results\n", cmd, total)
+			emitf(w, "%s: %d total results\n", cmd, total)
 		}
 		if wrapper.Meta.Page.After != "" && limit > 0 {
 			var rows []json.RawMessage
 			if json.Unmarshal(wrapper.Data, &rows) == nil && len(rows) == limit {
 				if hasAggregateCmd[cmd] {
-					fmt.Fprintf(w, "%s: showing %d, more results exist; raise --limit or use \"%s aggregate\" for counts\n", cmd, len(rows), cmd)
+					emitf(w, "%s: showing %d, more results exist; raise --limit or use \"%s aggregate\" for counts\n", cmd, len(rows), cmd)
 				} else {
-					fmt.Fprintf(w, "%s: showing %d, more results exist; raise --limit\n", cmd, len(rows))
+					emitf(w, "%s: showing %d, more results exist; raise --limit\n", cmd, len(rows))
 				}
 			}
 		}

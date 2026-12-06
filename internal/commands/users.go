@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"net/url"
 
 	"github.com/spf13/cobra"
 )
@@ -42,7 +43,7 @@ var usersGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v2/users/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v2/users/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}

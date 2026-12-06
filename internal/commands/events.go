@@ -22,7 +22,7 @@ func init() {
 
 	eventsSearchCmd.Flags().StringVar(&eventsSearchQuery, "query", "", "Event search query (required)")
 	eventsSearchCmd.Flags().StringVar(&eventsSort, "sort", "-timestamp", "Sort order")
-	eventsSearchCmd.MarkFlagRequired("query")
+	mustRequireFlag(eventsSearchCmd, "query")
 }
 
 var eventsCmd = &cobra.Command{

@@ -149,7 +149,7 @@ WHERE translation:
 		// Show explorer URL
 		if verboseFlag {
 			explorerURL := buildExplorerURL(c.AppURL(), "logs", filter, from, to)
-			fmt.Fprintln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
+			emitln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
 		}
 
 		return printData("", data)

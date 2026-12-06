@@ -46,13 +46,13 @@ func init() {
 	onCallPageCmd.Flags().StringVar(&driftOnCallPageDesc, "description", "", "Short summary of the issue or context")
 	onCallPageCmd.Flags().StringVar(&driftOnCallPageUrgency, "urgency", "high", "Urgency: low or high")
 	onCallPageCmd.Flags().StringVar(&driftOnCallPageTags, "tags", "", "Comma-separated tags, e.g. service:checkout")
-	onCallPageCmd.MarkFlagRequired("title")
+	mustRequireFlag(onCallPageCmd, "title")
 
 	onCallRespondersCmd.Flags().StringVar(&driftOnCallRespSchedule, "schedule", "", "Schedule UUID (required)")
 	onCallRespondersCmd.Flags().StringVar(&driftOnCallRespInclude, "include", "responders,responders.shifts,responders.shifts.user", "Comma-separated included relationships")
 	onCallRespondersCmd.Flags().StringVar(&driftOnCallRespPosition, "position", "", "Comma-separated positions: previous,current,next (default: current)")
 	onCallRespondersCmd.Flags().StringVar(&driftOnCallRespAtTS, "at", "", "RFC3339 timestamp to query responders at (default: now)")
-	onCallRespondersCmd.MarkFlagRequired("schedule")
+	mustRequireFlag(onCallRespondersCmd, "schedule")
 }
 
 var onCallCmd = &cobra.Command{
@@ -119,7 +119,7 @@ Examples:
 		}
 
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would create on-call page %q (urgency=%s), no data sent\n", driftOnCallPageTitle, driftOnCallPageUrgency)
+			emitf(cmd.OutOrStdout(), "--dry-run: would create on-call page %q (urgency=%s), no data sent\n", driftOnCallPageTitle, driftOnCallPageUrgency)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("triggering on-call page %q", driftOnCallPageTitle)); err != nil {
@@ -161,7 +161,7 @@ Examples:
 			params.Set("filter[at_ts]", driftOnCallRespAtTS)
 		}
 
-		data, err := c.Get(context.Background(), "api/v2/on-call/schedules/"+driftOnCallRespSchedule+"/responders", params)
+		data, err := c.Get(context.Background(), "api/v2/on-call/schedules/"+url.PathEscape(driftOnCallRespSchedule)+"/responders", params)
 		if err != nil {
 			return err
 		}

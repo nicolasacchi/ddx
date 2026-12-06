@@ -79,7 +79,7 @@ Examples:
 		}
 
 		if total > 0 && !quietFlag {
-			fmt.Fprintf(cmd.ErrOrStderr(), "investigations: %d total\n", total)
+			emitf(cmd.ErrOrStderr(), "investigations: %d total\n", total)
 		}
 		if limitFlag > 0 && len(items) > limitFlag {
 			items = items[:limitFlag]
@@ -102,7 +102,7 @@ var investigationsGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v2/bits-ai/investigations/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v2/bits-ai/investigations/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}

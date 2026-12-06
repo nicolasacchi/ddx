@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 
 	"github.com/spf13/cobra"
 )
@@ -51,8 +52,8 @@ func init() {
 	rumlogsLogsMetricsCreateCmd.Flags().StringVar(&rumlogsLMCompute, "compute", "", `Compute spec: "count" or "<aggregation_type>/<path>", e.g. "distribution/@duration" (required)`)
 	rumlogsLogsMetricsCreateCmd.Flags().BoolVar(&rumlogsLMIncludePercentiles, "include-percentiles", false, "Include percentile aggregations (distribution metrics only)")
 	rumlogsLogsMetricsCreateCmd.Flags().StringSliceVar(&rumlogsLMGroupBy, "group-by", nil, `Group-by rule(s) "path[:tag_name]", repeatable`)
-	rumlogsLogsMetricsCreateCmd.MarkFlagRequired("name")
-	rumlogsLogsMetricsCreateCmd.MarkFlagRequired("compute")
+	mustRequireFlag(rumlogsLogsMetricsCreateCmd, "name")
+	mustRequireFlag(rumlogsLogsMetricsCreateCmd, "compute")
 
 	logsCmd.AddCommand(rumlogsArchivesCmd)
 	rumlogsArchivesCmd.AddCommand(rumlogsArchivesListCmd)
@@ -69,9 +70,9 @@ func init() {
 		c.Flags().BoolVar(&rumlogsArchIncludeTags, "include-tags", false, "Store tags in the archive (default: tags are stripped)")
 		c.Flags().Int64Var(&rumlogsArchRehydrationMaxScan, "rehydration-max-scan-gb", 0, "Maximum scan size in GB for rehydration from this archive")
 		c.Flags().StringSliceVar(&rumlogsArchRehydrationTags, "rehydration-tags", nil, "Tags to add to rehydrated logs, e.g. team:intake")
-		c.MarkFlagRequired("name")
-		c.MarkFlagRequired("query")
-		c.MarkFlagRequired("destination-json")
+		mustRequireFlag(c, "name")
+		mustRequireFlag(c, "query")
+		mustRequireFlag(c, "destination-json")
 	}
 
 	logsCmd.AddCommand(rumlogsDestinationsCmd)
@@ -88,8 +89,8 @@ func init() {
 	rumlogsDestinationsCreateCmd.Flags().StringSliceVar(&rumlogsDestForwardTagsRestrictList, "forward-tags-restriction-list", nil, "Tag keys to filter, e.g. datacenter,host")
 	rumlogsDestinationsCreateCmd.Flags().StringVar(&rumlogsDestForwardTagsRestrictType, "forward-tags-restriction-list-type", "", "ALLOW_LIST or BLOCK_LIST")
 	rumlogsDestinationsCreateCmd.Flags().StringVar(&rumlogsDestForwarderJSON, "forwarder-json", "", `Raw JSON for forwarder_destination (http/splunk/elasticsearch/microsoft_sentinel union), e.g. '{"type":"http","endpoint":"https://example.com","auth":{"type":"basic","username":"u","password":"p"}}' (required)`)
-	rumlogsDestinationsCreateCmd.MarkFlagRequired("name")
-	rumlogsDestinationsCreateCmd.MarkFlagRequired("forwarder-json")
+	mustRequireFlag(rumlogsDestinationsCreateCmd, "name")
+	mustRequireFlag(rumlogsDestinationsCreateCmd, "forwarder-json")
 
 	rumlogsDestinationsUpdateCmd.Flags().StringVar(&rumlogsDestName, "name", "", "Custom destination name")
 	rumlogsDestinationsUpdateCmd.Flags().StringVar(&rumlogsDestQuery, "query", "", "Query/filter — logs matching this query are forwarded")
@@ -134,7 +135,7 @@ var rumlogsLogsMetricsGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v2/logs/config/metrics/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v2/logs/config/metrics/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -158,7 +159,7 @@ Examples:
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would create log-based metric %q, no changes made\n", rumlogsLMName)
+			emitf(cmd.OutOrStdout(), "--dry-run: would create log-based metric %q, no changes made\n", rumlogsLMName)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("creating log-based metric %q", rumlogsLMName)); err != nil {
@@ -201,17 +202,17 @@ var rumlogsLogsMetricsDeleteCmd = &cobra.Command{
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would delete log-based metric %s, no changes made\n", args[0])
+			emitf(cmd.OutOrStdout(), "--dry-run: would delete log-based metric %s, no changes made\n", args[0])
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("deleting log-based metric %s", args[0])); err != nil {
 			return err
 		}
-		if err := c.Delete(context.Background(), "api/v2/logs/config/metrics/"+args[0]); err != nil {
+		if err := c.Delete(context.Background(), "api/v2/logs/config/metrics/"+url.PathEscape(args[0])); err != nil {
 			return err
 		}
 		if !quietFlag {
-			fmt.Fprintf(cmd.OutOrStdout(), "Log-based metric %s deleted\n", args[0])
+			emitf(cmd.OutOrStdout(), "Log-based metric %s deleted\n", args[0])
 		}
 		return nil
 	},
@@ -291,7 +292,7 @@ var rumlogsArchivesGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v2/logs/config/archives/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v2/logs/config/archives/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -314,7 +315,7 @@ Examples:
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would create logs archive %q, no changes made\n", rumlogsArchName)
+			emitf(cmd.OutOrStdout(), "--dry-run: would create logs archive %q, no changes made\n", rumlogsArchName)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("creating logs archive %q", rumlogsArchName)); err != nil {
@@ -359,7 +360,7 @@ configuration, it does not merge. Pass every attribute you want to keep.`,
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would replace logs archive %s, no changes made\n", args[0])
+			emitf(cmd.OutOrStdout(), "--dry-run: would replace logs archive %s, no changes made\n", args[0])
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("replacing logs archive %s", args[0])); err != nil {
@@ -384,7 +385,7 @@ configuration, it does not merge. Pass every attribute you want to keep.`,
 		}
 		body := rumlogsArchiveBody(f)
 
-		data, err := c.Put(context.Background(), "api/v2/logs/config/archives/"+args[0], body)
+		data, err := c.Put(context.Background(), "api/v2/logs/config/archives/"+url.PathEscape(args[0]), body)
 		if err != nil {
 			return err
 		}
@@ -402,17 +403,17 @@ var rumlogsArchivesDeleteCmd = &cobra.Command{
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would delete logs archive %s, no changes made\n", args[0])
+			emitf(cmd.OutOrStdout(), "--dry-run: would delete logs archive %s, no changes made\n", args[0])
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("deleting logs archive %s", args[0])); err != nil {
 			return err
 		}
-		if err := c.Delete(context.Background(), "api/v2/logs/config/archives/"+args[0]); err != nil {
+		if err := c.Delete(context.Background(), "api/v2/logs/config/archives/"+url.PathEscape(args[0])); err != nil {
 			return err
 		}
 		if !quietFlag {
-			fmt.Fprintf(cmd.OutOrStdout(), "Logs archive %s deleted\n", args[0])
+			emitf(cmd.OutOrStdout(), "Logs archive %s deleted\n", args[0])
 		}
 		return nil
 	},
@@ -506,7 +507,7 @@ var rumlogsDestinationsGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v2/logs/config/custom-destinations/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v2/logs/config/custom-destinations/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -530,7 +531,7 @@ Examples:
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would create logs custom destination %q, no changes made\n", rumlogsDestName)
+			emitf(cmd.OutOrStdout(), "--dry-run: would create logs custom destination %q, no changes made\n", rumlogsDestName)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("creating logs custom destination %q", rumlogsDestName)); err != nil {
@@ -575,7 +576,7 @@ var rumlogsDestinationsUpdateCmd = &cobra.Command{
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would update logs custom destination %s, no changes made\n", args[0])
+			emitf(cmd.OutOrStdout(), "--dry-run: would update logs custom destination %s, no changes made\n", args[0])
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("updating logs custom destination %s", args[0])); err != nil {
@@ -606,7 +607,7 @@ var rumlogsDestinationsUpdateCmd = &cobra.Command{
 		}
 		body := rumlogsCustomDestUpdateBody(args[0], f)
 
-		data, err := c.Patch(context.Background(), "api/v2/logs/config/custom-destinations/"+args[0], body)
+		data, err := c.Patch(context.Background(), "api/v2/logs/config/custom-destinations/"+url.PathEscape(args[0]), body)
 		if err != nil {
 			return err
 		}
@@ -624,17 +625,17 @@ var rumlogsDestinationsDeleteCmd = &cobra.Command{
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would delete logs custom destination %s, no changes made\n", args[0])
+			emitf(cmd.OutOrStdout(), "--dry-run: would delete logs custom destination %s, no changes made\n", args[0])
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("deleting logs custom destination %s", args[0])); err != nil {
 			return err
 		}
-		if err := c.Delete(context.Background(), "api/v2/logs/config/custom-destinations/"+args[0]); err != nil {
+		if err := c.Delete(context.Background(), "api/v2/logs/config/custom-destinations/"+url.PathEscape(args[0])); err != nil {
 			return err
 		}
 		if !quietFlag {
-			fmt.Fprintf(cmd.OutOrStdout(), "Logs custom destination %s deleted\n", args[0])
+			emitf(cmd.OutOrStdout(), "Logs custom destination %s deleted\n", args[0])
 		}
 		return nil
 	},

@@ -15,7 +15,6 @@ import (
 )
 
 var (
-	version     = "dev"
 	apiKeyFlag  string
 	appKeyFlag  string
 	siteFlag    string
@@ -81,7 +80,6 @@ func validateGlobalFlags() error {
 }
 
 func SetVersion(v string) {
-	version = v
 	rootCmd.Version = v
 }
 
@@ -104,7 +102,7 @@ func Execute() error {
 	return err
 }
 
-func getClient(cmd *cobra.Command) (*client.Client, error) {
+func getClient(_ *cobra.Command) (*client.Client, error) {
 	creds, err := config.LoadCredentials(apiKeyFlag, appKeyFlag, siteFlag, projectFlag)
 	if err != nil {
 		return nil, err

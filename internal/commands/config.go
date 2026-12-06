@@ -26,8 +26,8 @@ func init() {
 	configAddCmd.Flags().StringVar(&configAPIKey, "api-key", "", "Datadog API key (required)")
 	configAddCmd.Flags().StringVar(&configAppKey, "app-key", "", "Datadog App key (required)")
 	configAddCmd.Flags().StringVar(&configSite, "site", "datadoghq.eu", "Datadog site")
-	configAddCmd.MarkFlagRequired("api-key")
-	configAddCmd.MarkFlagRequired("app-key")
+	mustRequireFlag(configAddCmd, "api-key")
+	mustRequireFlag(configAddCmd, "app-key")
 }
 
 var configCmd = &cobra.Command{
@@ -43,7 +43,7 @@ var configAddCmd = &cobra.Command{
 		if err := config.AddProject(args[0], configAPIKey, configAppKey, configSite); err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Project %q added\n", args[0])
+		emitf(cmd.OutOrStdout(), "Project %q added\n", args[0])
 		return nil
 	},
 }
@@ -56,7 +56,7 @@ var configRemoveCmd = &cobra.Command{
 		if err := config.RemoveProject(args[0]); err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Project %q removed\n", args[0])
+		emitf(cmd.OutOrStdout(), "Project %q removed\n", args[0])
 		return nil
 	},
 }
@@ -72,8 +72,8 @@ var configListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if cfg.Projects == nil || len(cfg.Projects) == 0 {
-			fmt.Fprintln(cmd.OutOrStdout(), "No projects configured")
+		if len(cfg.Projects) == 0 {
+			emitln(cmd.OutOrStdout(), "No projects configured")
 			return nil
 		}
 
@@ -101,7 +101,7 @@ var configUseCmd = &cobra.Command{
 		if err := config.SetDefaultProject(args[0]); err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Default project set to %q\n", args[0])
+		emitf(cmd.OutOrStdout(), "Default project set to %q\n", args[0])
 		return nil
 	},
 }
@@ -115,10 +115,10 @@ var configCurrentCmd = &cobra.Command{
 			return err
 		}
 		if cfg.DefaultProject == "" {
-			fmt.Fprintln(cmd.OutOrStdout(), "No default project set")
+			emitln(cmd.OutOrStdout(), "No default project set")
 			return nil
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Current project: %s\n", cfg.DefaultProject)
+		emitf(cmd.OutOrStdout(), "Current project: %s\n", cfg.DefaultProject)
 		return nil
 	},
 }

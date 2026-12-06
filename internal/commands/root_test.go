@@ -21,10 +21,15 @@ type captureTransport struct {
 	reqs   []capturedRequest
 	status int
 	body   string
+	// respond, when set, overrides status/body per request.
+	respond func(r *http.Request) (status int, body string)
 }
 
+// capturedRequest is one recorded request. Path is the decoded path,
+// EscapedPath the path as sent on the wire.
 type capturedRequest struct {
 	Method, Host, Path, Query, Body string
+	EscapedPath                     string
 }
 
 func (ct *captureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -33,9 +38,12 @@ func (ct *captureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		body, _ = io.ReadAll(r.Body)
 	}
 	ct.mu.Lock()
-	ct.reqs = append(ct.reqs, capturedRequest{r.Method, r.URL.Host, r.URL.Path, r.URL.RawQuery, string(body)})
+	ct.reqs = append(ct.reqs, capturedRequest{r.Method, r.URL.Host, r.URL.Path, r.URL.RawQuery, string(body), r.URL.EscapedPath()})
 	ct.mu.Unlock()
 	status, respBody := ct.status, ct.body
+	if ct.respond != nil {
+		status, respBody = ct.respond(r)
+	}
 	if status == 0 {
 		status = 200
 	}

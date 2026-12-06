@@ -51,7 +51,7 @@ var tagsHostsCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v1/tags/hosts/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v1/tags/hosts/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}

@@ -26,12 +26,12 @@ func lockFile(path string) (func(), error) {
 		}
 	}
 	if err != nil {
-		f.Close()
+		_ = f.Close()
 		return nil, err
 	}
 	return func() {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		f.Close()
+		_ = f.Close() // lock file: nothing buffered, closing also drops the lock
 	}, nil
 }
 

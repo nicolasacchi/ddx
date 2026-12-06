@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -34,7 +35,7 @@ func init() {
 	irDowntimesCreateCmd.Flags().StringVar(&irDowntimeStart, "start", "", "Downtime start: RFC3339, now, now-1h, epoch, or a bare duration like 2h — bare durations are future-anchored (2h = two hours from now, not two hours ago); omitted = starts immediately")
 	irDowntimesCreateCmd.Flags().StringVar(&irDowntimeEnd, "end", "", "Downtime end (same forms as --start; bare durations are future-anchored, e.g. --end 2h = two hours from now); omitted = never ends")
 	irDowntimesCreateCmd.Flags().StringVar(&irDowntimeMessage, "message", "", "Message to include with downtime notifications")
-	irDowntimesCreateCmd.MarkFlagRequired("scope")
+	mustRequireFlag(irDowntimesCreateCmd, "scope")
 }
 
 var downtimesCmd = &cobra.Command{
@@ -67,7 +68,7 @@ var downtimesGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v2/downtime/"+args[0], nil)
+		data, err := c.Get(context.Background(), "api/v2/downtime/"+url.PathEscape(args[0]), nil)
 		if err != nil {
 			return err
 		}
@@ -85,17 +86,17 @@ var downtimesCancelCmd = &cobra.Command{
 			return err
 		}
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would cancel downtime %s, no changes made\n", args[0])
+			emitf(cmd.OutOrStdout(), "--dry-run: would cancel downtime %s, no changes made\n", args[0])
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("cancelling downtime %s", args[0])); err != nil {
 			return err
 		}
-		if err := c.Delete(context.Background(), "api/v2/downtime/"+args[0]); err != nil {
+		if err := c.Delete(context.Background(), "api/v2/downtime/"+url.PathEscape(args[0])); err != nil {
 			return err
 		}
 		if !quietFlag {
-			fmt.Fprintf(cmd.OutOrStdout(), "Downtime %s cancelled\n", args[0])
+			emitf(cmd.OutOrStdout(), "Downtime %s cancelled\n", args[0])
 		}
 		return nil
 	},
@@ -142,7 +143,7 @@ Examples:
 		}
 
 		if dryRun() {
-			fmt.Fprintf(cmd.OutOrStdout(), "--dry-run: would create downtime (scope=%q), no changes made\n", irDowntimeScope)
+			emitf(cmd.OutOrStdout(), "--dry-run: would create downtime (scope=%q), no changes made\n", irDowntimeScope)
 			return nil
 		}
 		if err := requireConfirm(fmt.Sprintf("creating downtime (scope=%q)", irDowntimeScope)); err != nil {
@@ -161,7 +162,7 @@ Examples:
 				} `json:"data"`
 			}
 			if json.Unmarshal(data, &wrapper) == nil && wrapper.Data.ID != "" {
-				fmt.Fprintf(cmd.OutOrStdout(), "Created downtime %s\n", wrapper.Data.ID)
+				emitf(cmd.OutOrStdout(), "Created downtime %s\n", wrapper.Data.ID)
 			}
 		}
 

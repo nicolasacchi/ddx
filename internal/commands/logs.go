@@ -3,7 +3,6 @@ package commands
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -17,7 +16,6 @@ var (
 	logsStorage     string
 	logsCompute     string
 	logsGroupBy     string
-	logsExtraField  string
 	logsPatterns    bool
 	logsExtraFields string
 )
@@ -106,7 +104,7 @@ Examples:
 		// Show explorer URL in verbose mode
 		if verboseFlag {
 			explorerURL := buildExplorerURL(c.AppURL(), "logs", logsQuery, from, to)
-			fmt.Fprintln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
+			emitln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
 		}
 
 		logs := extractWithMeta(data, "logs")

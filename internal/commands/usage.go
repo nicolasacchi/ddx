@@ -42,14 +42,14 @@ func init() {
 	usageCmd.AddCommand(usagecostBillingDimensionsCmd)
 
 	usagecostHourlyCmd.Flags().StringVar(&usagecostFamilies, "families", "", `Comma-separated product families, e.g. "logs,apm" or "all" (required)`)
-	usagecostHourlyCmd.MarkFlagRequired("families")
+	mustRequireFlag(usagecostHourlyCmd, "families")
 	usagecostHourlyCmd.Flags().StringVar(&usagecostHourlyNext, "next", "", "Resume from this pagination cursor (meta.pagination.next_record_id) instead of starting at the first page")
 
 	usagecostEstimatedCmd.Flags().StringVar(&usagecostEstimatedMonth, "month", "", "ISO month YYYY-MM (or RFC3339); defaults to the current month")
 	usagecostEstimatedCmd.Flags().StringVar(&usagecostEstimatedView, "view", "", "summary (default) or sub-org")
 
 	usagecostHistoricalCmd.Flags().StringVar(&usagecostHistoricalMonth, "month", "", "ISO month YYYY-MM (or RFC3339) cost begins in (required)")
-	usagecostHistoricalCmd.MarkFlagRequired("month")
+	mustRequireFlag(usagecostHistoricalCmd, "month")
 	usagecostHistoricalCmd.Flags().StringVar(&usagecostHistoricalView, "view", "", "summary (default) or sub-org")
 
 	usagecostProjectedCmd.Flags().StringVar(&usagecostProjectedView, "view", "", "summary (default) or sub-org")
@@ -617,5 +617,5 @@ func usagecostReportCountTo(w io.Writer, cmdName string, n int, quiet bool) {
 	if quiet {
 		return
 	}
-	fmt.Fprintf(w, "%s: %d records\n", cmdName, n)
+	emitf(w, "%s: %d records\n", cmdName, n)
 }

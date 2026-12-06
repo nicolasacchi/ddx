@@ -221,7 +221,7 @@ Examples:
 		rw, err := paNewRowWriter(paFormatFlag, w, columns)
 		if err != nil {
 			if outFile != nil {
-				outFile.Close()
+				_ = outFile.Close() // nothing was written; err is what matters
 			}
 			return err
 		}
