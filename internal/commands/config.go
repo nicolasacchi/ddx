@@ -2,6 +2,7 @@ package commands
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/nicolasacchi/ddx/internal/config"
@@ -65,8 +66,11 @@ var configListCmd = &cobra.Command{
 	Short: "List configured projects",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := config.ListProjects()
-		if err != nil {
+		if errors.Is(err, config.ErrNoConfig) {
 			return fmt.Errorf("no config file found — run 'ddx config add' to create one")
+		}
+		if err != nil {
+			return err
 		}
 		if cfg.Projects == nil || len(cfg.Projects) == 0 {
 			fmt.Fprintln(cmd.OutOrStdout(), "No projects configured")
@@ -108,7 +112,7 @@ var configCurrentCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := config.ListProjects()
 		if err != nil {
-			return fmt.Errorf("no config file found")
+			return err
 		}
 		if cfg.DefaultProject == "" {
 			fmt.Fprintln(cmd.OutOrStdout(), "No default project set")

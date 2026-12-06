@@ -2,7 +2,9 @@ package commands
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"time"
 
 	cliout "github.com/nicolasacchi/clicore/output"
 	"github.com/nicolasacchi/ddx/internal/client"
@@ -42,6 +44,40 @@ Usage examples:
   ddx error-tracking issues search --from 1d`,
 	SilenceUsage:  true,
 	SilenceErrors: true,
+	// Single chokepoint for the global flags every command inherits. No
+	// subcommand may define its own PersistentPreRun(E): cobra would then skip
+	// this one (TestNoSubcommandOverridesGlobalValidation enforces it).
+	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		return validateGlobalFlags()
+	},
+}
+
+// validateGlobalFlags rejects global flag values no API call can make sense
+// of, before any request is built: a negative --limit, an unparseable
+// --from/--to, and an empty or inverted time window.
+func validateGlobalFlags() error {
+	if limitFlag < 0 {
+		return fmt.Errorf("--limit must be 0 or greater, got %d", limitFlag)
+	}
+	if fromFlag == "" && toFlag == "" {
+		return nil
+	}
+	from, err := parseFrom()
+	if err != nil {
+		return fmt.Errorf("--from: %w", err)
+	}
+	to, err := parseTo()
+	if err != nil {
+		return fmt.Errorf("--to: %w", err)
+	}
+	fromS, toS := time.Unix(from, 0).UTC().Format(time.RFC3339), time.Unix(to, 0).UTC().Format(time.RFC3339)
+	if from > to {
+		return fmt.Errorf("--from is after --to (%s > %s); a bare duration counts back from now, so --from 2h --to 1h is the hour that ended one hour ago", fromS, toS)
+	}
+	if from == to {
+		return fmt.Errorf("--from and --to are the same instant (%s): the time window is empty", fromS)
+	}
+	return nil
 }
 
 func SetVersion(v string) {

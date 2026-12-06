@@ -155,3 +155,26 @@ func TestDryRunBlocksWritesOnly(t *testing.T) {
 		t.Fatalf("reads sent = %v, want 2", methods)
 	}
 }
+
+func TestSiteURLs(t *testing.T) {
+	cases := []struct {
+		site, wantAPI, wantApp string
+	}{
+		{"", "https://api.datadoghq.eu", "https://app.datadoghq.eu"},
+		{"datadoghq.eu", "https://api.datadoghq.eu", "https://app.datadoghq.eu"},
+		{"datadoghq.com", "https://api.datadoghq.com", "https://app.datadoghq.com"},
+		{"us3.datadoghq.com", "https://api.us3.datadoghq.com", "https://app.us3.datadoghq.com"},
+		{"ap1.datadoghq.com", "https://api.ap1.datadoghq.com", "https://app.ap1.datadoghq.com"},
+		// Non-datadoghq sites are given as the API host itself.
+		{"api.ddog-gov.com", "https://api.ddog-gov.com", "https://app.ddog-gov.com"},
+	}
+	for _, tc := range cases {
+		c := New("k", "a", tc.site, false)
+		if c.baseURL != tc.wantAPI {
+			t.Errorf("site %q: API base = %s, want %s", tc.site, c.baseURL, tc.wantAPI)
+		}
+		if got := c.AppURL(); got != tc.wantApp {
+			t.Errorf("site %q: AppURL = %s, want %s", tc.site, got, tc.wantApp)
+		}
+	}
+}

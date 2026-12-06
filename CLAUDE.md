@@ -6,11 +6,14 @@ Go CLI for Datadog. Single binary, JSON output, API key + App key auth. 35 comma
 
 ## Authentication
 
-Resolution order (first non-empty wins):
+Resolution order (per field, first non-empty wins) — `config.LoadCredentials`:
 
 1. `--api-key` / `--app-key` / `--site` flags
-2. `DD_API_KEY` / `DD_APP_KEY` / `DD_SITE` env vars
-3. `~/.config/ddx/config.toml` — project from `--project` flag, then `default_project`
+2. The project named by an explicit `--project` flag
+3. `DD_API_KEY` / `DD_APP_KEY` / `DD_SITE` env vars
+4. `~/.config/ddx/config.toml` `default_project` — consulted only when no API key came from a flag or the environment, so ambient env keys are never mixed with another org's stored app key or site
+
+An explicit `--project` beats the environment on purpose (`--project staging` must not silently hit production keys exported in the shell). An unknown `--project` (`project "x" not found in config (available: ...)`), an unknown `default_project` and an unreadable/malformed `config.toml` are errors, never a silent fall-through to "API key required"; `config add` refuses to overwrite a config file it cannot parse.
 
 Required App Key scopes: `logs_read_data`, `metrics_read`, `monitors_read`, `dashboards_read`, `incidents_read`, `rum_read`, `hosts_read`, `timeseries_query`, `rum_apps_read` (for `pa`).
 
@@ -35,13 +38,15 @@ site = "datadoghq.eu"
 | `--project` | — | Named project from config |
 | `--json` | false | Force JSON output |
 | `--jq` | — | gjson path filter |
-| `--from` | `1h` | Time range start (1h, 7d, now-2h, RFC3339, epoch) |
-| `--to` | `now` | Time range end |
-| `--limit` | 50 | Max results |
+| `--from` | `1h` | Time range start: bare duration = look-back (`1h`, `7d`, `1h30m`), `now-2h`/`now+2h`, RFC3339, zone-less UTC date/date-time (`2026-03-19`, `2026-03-19T09:00:00`, `2026-03-19 09:00`), epoch seconds or ms (a bare number is always an epoch: `0` = 1970) |
+| `--to` | `now` | Time range end (same forms) |
+| `--limit` | 50 | Max results (0 or greater) |
 | `--verbose` | false | Print request/response to stderr |
 | `--quiet` | false | Suppress non-error output |
 | `--yes` / `--confirm` | false | Confirm destructive operations (mute/delete/cancel/resolve/submit) |
 | `--dry-run` | false | Print the intended mutation and exit without sending |
+
+**Global flag validation** (`validateGlobalFlags` in `internal/commands/root.go`, run from the root `PersistentPreRunE` before any request): a negative `--limit`, an unparseable `--from`/`--to`, and an inverted or empty window (`--from` >= `--to`) are rejected client-side. No subcommand may define its own `PersistentPreRun(E)` — cobra would skip the root's (`TestNoSubcommandOverridesGlobalValidation`). `--verbose` explorer deep links use the resolved site (`client.AppURL()`), not just `DD_SITE`.
 
 ## Commands
 
@@ -938,7 +943,7 @@ internal/
   output/filter.go            gjson --jq filter + empty-result cheat-sheet hint
   sqlparse/sqlparse.go        SQL tokenizer + parser for logs sql
   sqlparse/sqlparse_test.go   Parser tests (16 cases)
-  timeparse/timeparse.go      Relative/absolute/epoch time parsing
+  timeparse/timeparse.go      Relative/absolute/epoch time parsing (now-X, now+X, UTC dates)
 ```
 
 ## HTTP Client

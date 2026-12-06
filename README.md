@@ -52,11 +52,14 @@ ddx overview --from 1h
 
 ## Authentication
 
-Credential resolution order:
+Credential resolution order (per field, first non-empty wins):
 
 1. `--api-key` / `--app-key` / `--site` flags
-2. `DD_API_KEY` / `DD_APP_KEY` / `DD_SITE` environment variables
-3. Config file (`~/.config/ddx/config.toml`)
+2. The project named by an explicit `--project` flag
+3. `DD_API_KEY` / `DD_APP_KEY` / `DD_SITE` environment variables
+4. The `default_project` in `~/.config/ddx/config.toml` (only when no API key came from a flag or the environment)
+
+An explicit `--project` beats the environment, so `--project staging` never silently runs against production keys exported in your shell. An unknown `--project`, an unknown `default_project` and a malformed config file are reported as errors.
 
 ### Multi-Project Config
 
@@ -90,9 +93,9 @@ Switch projects: `ddx --project staging monitors list`
 | `--project` | | | Named project from config |
 | `--json` | | false | Force JSON output |
 | `--jq` | | | gjson path filter |
-| `--from` | | `1h` | Time range start |
-| `--to` | | `now` | Time range end |
-| `--limit` | | 50 | Max results |
+| `--from` | | `1h` | Time range start: look-back (`1h`, `7d`, `1h30m`), `now-2h`, RFC3339, UTC date (`2026-03-19`, `2026-03-19 09:00`) or epoch seconds/ms |
+| `--to` | | `now` | Time range end (same forms, plus `now+1h`); must be after `--from` |
+| `--limit` | | 50 | Max results (0 or greater) |
 | `--verbose` | `-v` | false | Print request/response to stderr |
 | `--quiet` | `-q` | false | Suppress non-error output |
 | `--dry-run` | | false | No command sends a state-changing request; the mutation is printed and ddx exits 0 (reads still run) |
