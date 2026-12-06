@@ -769,7 +769,7 @@ ddx cases list
 ddx cloud aws
 ```
 
-`cicd pipelines`/`cicd tests` (`GET /api/v2/ci/pipelines/events`, `GET /api/v2/ci/tests/events`) send the global `--from`/`--to` window as `filter[from]`/`filter[to]` and `--limit` as `page[limit]` (`cicdParams`); without them the API silently defaults to the last 15 minutes and 10 events.
+`cicd pipelines`/`cicd tests` (`GET /api/v2/ci/pipelines/events`, `GET /api/v2/ci/tests/events`) send the global `--from`/`--to` window as `filter[from]`/`filter[to]` and `--limit` as `page[limit]` (`cicdParams`); without them the API silently applies its own defaults (`page[limit]` is 10).
 
 ### cost
 

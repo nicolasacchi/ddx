@@ -20,8 +20,9 @@ func init() {
 }
 
 // cicdParams builds the query for the CI pipeline/test event list endpoints:
-// the search query plus the global --from/--to window and --limit, which the
-// API otherwise defaults to the last 15 minutes and 10 events.
+// the search query plus the global --from/--to window and --limit. Without
+// them the API applies its own defaults (page[limit] is 10), whatever the
+// flags said.
 func cicdParams(query string) (url.Values, error) {
 	from, err := parseFrom()
 	if err != nil {
