@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"strconv"
@@ -607,7 +608,14 @@ func usagecostCountItems(data json.RawMessage) int {
 // usagecostReportCount prints a "<cmd>: N records" line to stderr, mirroring
 // extractWithMeta's count-line convention for endpoints whose pagination
 // metadata doesn't carry a reusable total (next_record_id cursors and
-// unpaginated v1 "usage" array shapes).
+// unpaginated v1 "usage" array shapes). Informational, so --quiet hides it.
 func usagecostReportCount(cmdName string, n int) {
-	fmt.Fprintf(os.Stderr, "%s: %d records\n", cmdName, n)
+	usagecostReportCountTo(os.Stderr, cmdName, n, quietFlag)
+}
+
+func usagecostReportCountTo(w io.Writer, cmdName string, n int, quiet bool) {
+	if quiet {
+		return
+	}
+	fmt.Fprintf(w, "%s: %d records\n", cmdName, n)
 }

@@ -48,15 +48,20 @@ func flattenV2Items(data json.RawMessage) json.RawMessage {
 // extractWithMeta unwraps {"data": [...], "meta": {...}} and reports on stderr:
 // the total count when the API gives one, and a truncation hint when the page
 // is full and meta.page.after says more results exist.
+//
+// --quiet rule (shared by every stderr note in this package): purely
+// informational lines (counts, tips) are hidden; warnings and truncation /
+// incompleteness notes always print, because hiding them would make partial
+// data look complete.
 func extractWithMeta(raw json.RawMessage, cmd string) json.RawMessage {
-	return extractWithMetaTo(os.Stderr, raw, cmd, limitFlag)
+	return extractWithMetaTo(os.Stderr, raw, cmd, limitFlag, quietFlag)
 }
 
 // hasAggregateCmd lists the extractWithMeta labels that have a sibling
 // "<label> aggregate" command to suggest in the truncation hint.
 var hasAggregateCmd = map[string]bool{"logs": true, "rum": true}
 
-func extractWithMetaTo(w io.Writer, raw json.RawMessage, cmd string, limit int) json.RawMessage {
+func extractWithMetaTo(w io.Writer, raw json.RawMessage, cmd string, limit int, quiet bool) json.RawMessage {
 	var wrapper struct {
 		Data json.RawMessage `json:"data"`
 		Meta struct {
@@ -72,7 +77,7 @@ func extractWithMetaTo(w io.Writer, raw json.RawMessage, cmd string, limit int) 
 		if total == 0 {
 			total = wrapper.Meta.Page.TotalFiltered
 		}
-		if total > 0 {
+		if total > 0 && !quiet {
 			fmt.Fprintf(w, "%s: %d total results\n", cmd, total)
 		}
 		if wrapper.Meta.Page.After != "" && limit > 0 {

@@ -3,6 +3,8 @@ package commands
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -55,7 +57,7 @@ func TestExtractWithMetaTruncationHint(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			out := extractWithMetaTo(&buf, tc.raw, tc.cmd, tc.limit)
+			out := extractWithMetaTo(&buf, tc.raw, tc.cmd, tc.limit, false)
 			if !strings.HasPrefix(string(out), "[") {
 				t.Fatalf("data not unwrapped: %s", out)
 			}
@@ -70,4 +72,153 @@ func TestExtractWithMetaTruncationHint(t *testing.T) {
 			}
 		})
 	}
+}
+
+// --quiet hides the informational total line but never the truncation hint:
+// hiding that would make a partial page look complete.
+func TestExtractWithMetaQuiet(t *testing.T) {
+	raw := json.RawMessage(`{"data":[{"a":1},{"a":2}],"meta":{"page":{"total_count":40,"after":"cursor"}}}`)
+
+	var loud bytes.Buffer
+	extractWithMetaTo(&loud, raw, "logs", 2, false)
+	if !strings.Contains(loud.String(), "logs: 40 total results") || !strings.Contains(loud.String(), "more results exist") {
+		t.Fatalf("without --quiet want total and truncation lines, got %q", loud.String())
+	}
+
+	var quiet bytes.Buffer
+	out := extractWithMetaTo(&quiet, raw, "logs", 2, true)
+	if strings.Contains(quiet.String(), "total results") {
+		t.Fatalf("--quiet must hide the total line, got %q", quiet.String())
+	}
+	if !strings.Contains(quiet.String(), "more results exist") {
+		t.Fatalf("--quiet must keep the truncation hint, got %q", quiet.String())
+	}
+	if string(out) != `[{"a":1},{"a":2}]` {
+		t.Fatalf("data not unwrapped: %s", out)
+	}
+
+	// total_filtered_count is the fallback total.
+	var filtered bytes.Buffer
+	extractWithMetaTo(&filtered, json.RawMessage(`{"data":[],"meta":{"page":{"total_filtered_count":7}}}`), "monitors", 50, false)
+	if !strings.Contains(filtered.String(), "monitors: 7 total results") {
+		t.Fatalf("want the filtered total, got %q", filtered.String())
+	}
+
+	// Input that is not a {"data": ...} envelope is passed through untouched.
+	var none bytes.Buffer
+	if got := extractWithMetaTo(&none, json.RawMessage(`[1,2]`), "x", 2, false); string(got) != `[1,2]` || none.Len() != 0 {
+		t.Fatalf("pass-through failed: %s / %q", got, none.String())
+	}
+}
+
+func TestUsagecostReportCountQuiet(t *testing.T) {
+	var buf bytes.Buffer
+	usagecostReportCountTo(&buf, "usage hourly", 3, false)
+	if buf.String() != "usage hourly: 3 records\n" {
+		t.Fatalf("got %q", buf.String())
+	}
+	buf.Reset()
+	usagecostReportCountTo(&buf, "usage hourly", 3, true)
+	if buf.Len() != 0 {
+		t.Fatalf("--quiet must hide the count line, got %q", buf.String())
+	}
+}
+
+func TestNbReadCells(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "cells.json")
+	if err := os.WriteFile(file, []byte(`[{"type":"markdown","data":"# from file"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(dir, "empty.json")
+	if err := os.WriteFile(empty, []byte("  \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := nbReadCells(`[{"type":"markdown","data":"inline"}]`, strings.NewReader("ignored"))
+	if err != nil || got != `[{"type":"markdown","data":"inline"}]` {
+		t.Fatalf("inline: %q, %v", got, err)
+	}
+	got, err = nbReadCells("@"+file, strings.NewReader("ignored"))
+	if err != nil || got != `[{"type":"markdown","data":"# from file"}]` {
+		t.Fatalf("@file: %q, %v", got, err)
+	}
+	got, err = nbReadCells("@-", strings.NewReader(`[{"type":"markdown","data":"# stdin"}]`))
+	if err != nil || got != `[{"type":"markdown","data":"# stdin"}]` {
+		t.Fatalf("@-: %q, %v", got, err)
+	}
+
+	for value, wantErr := range map[string]string{
+		"@":                              "missing file name",
+		"@" + filepath.Join(dir, "nope"): "read --cells",
+		"@" + empty:                      "is empty",
+	} {
+		if _, err := nbReadCells(value, strings.NewReader("")); err == nil || !strings.Contains(err.Error(), wantErr) {
+			t.Errorf("nbReadCells(%q): want error containing %q, got %v", value, wantErr, err)
+		}
+	}
+	if _, err := nbReadCells("@-", strings.NewReader("")); err == nil || !strings.Contains(err.Error(), "is empty") {
+		t.Errorf("empty stdin: want 'is empty', got %v", err)
+	}
+}
+
+// End to end: create and edit read --cells from a file, and the request body
+// carries the cells from that file.
+func TestNotebooksCellsFromFileEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	simple := filepath.Join(dir, "simple.json")
+	if err := os.WriteFile(simple, []byte(`[{"type":"markdown","data":"# from file"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	raw := filepath.Join(dir, "raw.json")
+	if err := os.WriteFile(raw, []byte(`[{"type":"notebook_cells","attributes":{"definition":{"type":"markdown","text":"raw cell"}}}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("create", func(t *testing.T) {
+		ct := &captureTransport{}
+		if _, err := runCLI(t, ct, "notebooks", "create", "--name", "n", "--cells", "@"+simple); err != nil {
+			t.Fatal(err)
+		}
+		if len(ct.reqs) != 1 || ct.reqs[0].Method != "POST" || ct.reqs[0].Path != "/api/v1/notebooks" {
+			t.Fatalf("want one POST /api/v1/notebooks, got %+v", ct.reqs)
+		}
+		if !strings.Contains(ct.reqs[0].Body, `"text":"# from file"`) {
+			t.Fatalf("cells from the file are missing from the body: %s", ct.reqs[0].Body)
+		}
+	})
+	t.Run("edit replace", func(t *testing.T) {
+		ct := &captureTransport{}
+		if _, err := runCLI(t, ct, "notebooks", "edit", "7", "--cells", "@"+raw, "--yes"); err != nil {
+			t.Fatal(err)
+		}
+		if len(ct.reqs) != 1 || ct.reqs[0].Method != "PUT" || ct.reqs[0].Path != "/api/v1/notebooks/7" {
+			t.Fatalf("want one PUT /api/v1/notebooks/7, got %+v", ct.reqs)
+		}
+		if !strings.Contains(ct.reqs[0].Body, `"text":"raw cell"`) {
+			t.Fatalf("cells from the file are missing from the body: %s", ct.reqs[0].Body)
+		}
+	})
+	t.Run("edit append merges with existing cells", func(t *testing.T) {
+		ct := &captureTransport{body: `{"data":{"attributes":{"cells":[{"id":"old","type":"notebook_cells"}]}}}`}
+		if _, err := runCLI(t, ct, "notebooks", "edit", "7", "--cells", "@"+raw, "--append"); err != nil {
+			t.Fatal(err)
+		}
+		if len(ct.reqs) != 2 || ct.reqs[0].Method != "GET" || ct.reqs[1].Method != "PUT" {
+			t.Fatalf("want GET then PUT, got %+v", ct.reqs)
+		}
+		if !strings.Contains(ct.reqs[1].Body, `"id":"old"`) || !strings.Contains(ct.reqs[1].Body, `"text":"raw cell"`) {
+			t.Fatalf("append must keep the old cell and add the new one: %s", ct.reqs[1].Body)
+		}
+	})
+	t.Run("missing file sends nothing", func(t *testing.T) {
+		ct := &captureTransport{}
+		_, err := runCLI(t, ct, "notebooks", "create", "--name", "n", "--cells", "@"+filepath.Join(dir, "nope.json"))
+		if err == nil || !strings.Contains(err.Error(), "read --cells") {
+			t.Fatalf("want a read error, got %v", err)
+		}
+		if len(ct.reqs) != 0 {
+			t.Fatalf("request sent despite unreadable --cells file: %+v", ct.reqs)
+		}
+	})
 }

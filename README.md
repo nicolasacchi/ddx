@@ -97,7 +97,7 @@ Switch projects: `ddx --project staging monitors list`
 | `--to` | | `now` | Time range end (same forms, plus `now+1h`); must be after `--from` |
 | `--limit` | | 50 | Max results (0 or greater) |
 | `--verbose` | `-v` | false | Print request/response to stderr |
-| `--quiet` | `-q` | false | Suppress non-error output |
+| `--quiet` | `-q` | false | Suppress informational output (counts, tips); warnings and truncation notes still print |
 | `--dry-run` | | false | No command sends a state-changing request; the mutation is printed and ddx exits 0 (reads still run) |
 
 ## Output
@@ -141,7 +141,7 @@ ddx logs sql "SELECT service, COUNT(*) FROM logs WHERE status = 'error' GROUP BY
 ddx logs sql "SELECT @http.status_code, AVG(@duration) FROM logs GROUP BY @http.status_code" --from 4h
 ```
 
-The `sql` command parses SQL and translates it to the Datadog aggregate API. Supports `COUNT`, `AVG`, `SUM`, `MIN`, `MAX`, `WHERE`, `GROUP BY`, `ORDER BY`, `LIMIT`, `IN`.
+The `sql` command parses SQL and translates it to the Datadog aggregate API. Supports `COUNT`, `AVG`, `SUM`, `MIN`, `MAX` (several per query), `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`, `IN`, `DATE_TRUNC`. Not supported: `JOIN`, `UNION`, subqueries, CTEs, window functions.
 
 **Log cost-control config** (log-based metrics, archives, custom destinations — the levers for turning expensive indexed-log queries into cheap metrics or routing logs elsewhere):
 
@@ -364,6 +364,7 @@ ddx notebooks list
 ddx notebooks get 12345
 ddx notebooks search --query "investigation"
 ddx notebooks create --name "CPU Investigation" --cells '[{"type":"markdown","data":"# Summary"}]' --type investigation
+ddx notebooks create --name "Report" --cells @cells.json --type report   # cells from a file (@- = stdin)
 ddx notebooks edit 12345 --cells '[...]' --append   # keeps existing cells
 ddx notebooks edit 12345 --cells '[...]' --yes      # REPLACES all cells (needs --yes)
 ddx notebooks delete 12345

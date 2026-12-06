@@ -78,7 +78,7 @@ Examples:
 			return err
 		}
 
-		if total > 0 {
+		if total > 0 && !quietFlag {
 			fmt.Fprintf(cmd.ErrOrStderr(), "investigations: %d total\n", total)
 		}
 		if limitFlag > 0 && len(items) > limitFlag {

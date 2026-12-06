@@ -1,11 +1,15 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
+	"os"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -34,13 +38,13 @@ func init() {
 	notebooksSearchCmd.Flags().StringVar(&notebooksSort, "sort", "-modified_at", "Sort field")
 
 	notebooksCreateCmd.Flags().StringVar(&nbName, "name", "", "Notebook name (required)")
-	notebooksCreateCmd.Flags().StringVar(&nbCells, "cells", "", "JSON cells array or @filename")
+	notebooksCreateCmd.Flags().StringVar(&nbCells, "cells", "", "JSON cells array, @file.json, or @- for stdin (required)")
 	notebooksCreateCmd.Flags().StringVar(&nbType, "type", "investigation", "Type: investigation, postmortem, runbook, documentation, report")
 	notebooksCreateCmd.Flags().StringVar(&nbTimeSpan, "time-span", "1h", "Time span: 1h, 4h, 1d, 1w, etc.")
 	notebooksCreateCmd.MarkFlagRequired("name")
 	notebooksCreateCmd.MarkFlagRequired("cells")
 
-	notebooksEditCmd.Flags().StringVar(&nbCells, "cells", "", "JSON cells array (required)")
+	notebooksEditCmd.Flags().StringVar(&nbCells, "cells", "", "JSON cells array, @file.json, or @- for stdin (required)")
 	notebooksEditCmd.Flags().BoolVar(&nbAppend, "append", false, "Append cells instead of replacing")
 	notebooksEditCmd.MarkFlagRequired("cells")
 }
@@ -132,10 +136,9 @@ Examples:
 
 		// Parse cells
 		var cells []map[string]any
-		cellsJSON := nbCells
-		if len(cellsJSON) > 0 && cellsJSON[0] == '@' {
-			// TODO: read from file
-			return fmt.Errorf("file references not yet supported, pass JSON directly")
+		cellsJSON, err := nbReadCells(nbCells, cmd.InOrStdin())
+		if err != nil {
+			return err
 		}
 		if err := json.Unmarshal([]byte(cellsJSON), &cells); err != nil {
 			return fmt.Errorf("invalid --cells JSON: %w", err)
@@ -224,8 +227,12 @@ var notebooksEditCmd = &cobra.Command{
 			return err
 		}
 
+		cellsJSON, err := nbReadCells(nbCells, cmd.InOrStdin())
+		if err != nil {
+			return err
+		}
 		var cells json.RawMessage
-		if err := json.Unmarshal([]byte(nbCells), &cells); err != nil {
+		if err := json.Unmarshal([]byte(cellsJSON), &cells); err != nil {
 			return fmt.Errorf("invalid --cells JSON: %w", err)
 		}
 
@@ -279,6 +286,34 @@ var notebooksEditCmd = &cobra.Command{
 
 		return printData("", data)
 	},
+}
+
+// nbReadCells resolves a --cells value: inline JSON is returned as is,
+// "@path" reads the JSON from a file and "@-" from stdin.
+func nbReadCells(value string, stdin io.Reader) (string, error) {
+	if !strings.HasPrefix(value, "@") {
+		return value, nil
+	}
+	path := value[1:]
+	var (
+		data []byte
+		err  error
+	)
+	switch path {
+	case "":
+		return "", fmt.Errorf("--cells @: missing file name (use @cells.json, or @- for stdin)")
+	case "-":
+		data, err = io.ReadAll(stdin)
+	default:
+		data, err = os.ReadFile(path)
+	}
+	if err != nil {
+		return "", fmt.Errorf("read --cells %s: %w", value, err)
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return "", fmt.Errorf("--cells %s is empty", value)
+	}
+	return string(data), nil
 }
 
 // mergeNotebookCells returns existing + added as one JSON array. Any parse
