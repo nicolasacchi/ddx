@@ -344,7 +344,7 @@ ddx error-tracking issues set-state ISSUE_UUID --state RESOLVED --yes
 ddx error-tracking issues assign ISSUE_UUID --assignee user@example.com --yes
 ```
 
-**API**: `POST /api/v2/error-tracking/issues/search` (search), `GET .../issues/{id}` (get), `PUT .../issues/{id}/state` (set-state), `PUT .../issues/{id}/assignee` (assign)
+**API**: `POST /api/v2/error-tracking/issues/search?include=issue` (search), `GET .../issues/{id}` (get), `PUT .../issues/{id}/state` (set-state), `PUT .../issues/{id}/assignee` (assign)
 
 | Flag | Default | Description |
 |------|---------|-------------|
@@ -362,6 +362,8 @@ ddx error-tracking issues assign ISSUE_UUID --assignee user@example.com --yes
 | Flag | Description |
 |------|-------------|
 | `--assignee` | Datadog user UUID, or an email resolved via `GET /api/v2/users` (required) |
+
+`search` rows are the search result (`id`, `total_count`, `impacted_sessions`, `impacted_users`) with the issue's own attributes merged in (`error_type`, `error_message`, `service`, `state`, `file_path`, `function_name`, `first_seen`, `last_seen`, ...): the API returns those only in `included`, and only when asked with `include=issue` (`irMergeIncludedIssues`, joined through `relationships.issue.data.id`).
 
 `set-state` and `assign` are write-gated. `search` truncates results to `--limit` client-side after merging (relevant with `--persona all`, since the merge can exceed the limit) and prints `error-tracking.search: showing X of Y (raise --limit to see more)` to stderr when truncated.
 
@@ -912,10 +914,11 @@ JOIN, UNION, subqueries, CTEs (`WITH`), window functions. Shows error pointing t
 
 ## Output
 
-- **TTY**: Tables (go-pretty) for commands with table definitions, JSON otherwise
+- **TTY**: Tables (go-pretty) for commands with table definitions (`commandColumns` in `internal/output/table.go`), JSON otherwise. A column key is looked up on the row, then under the row's `attributes` (v2 rows such as `logs search` are passed through unflattened so `--jq` paths stay stable). Tables never render under `go test` or when piped, so `TestEveryTableFillsEveryColumn` renders each definition from a row in the shape its command passes: a new table definition needs a fixture there
 - **Piped**: Always JSON
 - `--json`: Force JSON on TTY
 - `--jq`: gjson filter (NOT jq syntax). Array: `#.field`. Object: `#.{a:a,b:b}`
+- JSON is printed without HTML escaping: `<`, `>` and `&` in log messages, queries and URLs appear as themselves, not as `\u003c`/`\u003e`/`\u0026` (`newEncoder` + `unescapeHTML` in `internal/output/output.go`)
 
 An empty `--jq` result against non-empty data prints a 5-line gjson cheat-sheet to stderr once per process (`internal/output/filter.go`, `helpersFilterCheatSheet`) — covers `#.field`, `#.{a:a,b:b}`, `#(x=="y").id`, and `data.0.attributes`. Never printed to stdout, and never fires for a legitimately empty `[]`/`{}`/`null` input (nothing there to plausibly match against).
 

@@ -96,18 +96,77 @@ func irBuildIssueSearchBody(query string, from, to int64, personaAPIValue string
 	}
 }
 
+// irIssueSearchPath asks the search endpoint to return each result's issue in
+// "included". Without include=issue a result carries only its id and counts
+// (total_count, impacted_sessions, impacted_users): no error type, message or
+// service.
+const irIssueSearchPath = "api/v2/error-tracking/issues/search?include=issue"
+
 // irParseIssueItems unwraps a search response's data[] into flattened
-// id+attributes maps, silently (no stderr total-count line) — used by the
-// --persona all fan-out where three concurrent "N total results" lines from
-// extractWithMeta would just be noise; the merged/truncated total is
-// reported once at the call site instead.
+// id+attributes maps with the included issue's attributes merged in, silently
+// (no stderr total-count line) — used by the --persona all fan-out where three
+// concurrent "N total results" lines from extractWithMeta would just be noise;
+// the merged/truncated total is reported once at the call site instead.
 func irParseIssueItems(raw json.RawMessage) ([]map[string]any, error) {
 	flattened := flattenV2Items(extractData(raw))
 	var items []map[string]any
 	if err := json.Unmarshal(flattened, &items); err != nil {
 		return nil, fmt.Errorf("parse issue search response: %w", err)
 	}
+	irMergeIncludedIssues(items, raw)
 	return items, nil
+}
+
+// irMergeIncludedIssues copies each search result's issue attributes
+// (error_type, error_message, service, state, file_path, first_seen, ...) from
+// the response's "included" list onto the flattened result, joined through
+// relationships.issue.data.id (the result id itself when the relationship is
+// absent — the two are the same id). A field the result already has is kept.
+func irMergeIncludedIssues(items []map[string]any, raw json.RawMessage) {
+	var resp struct {
+		Data []struct {
+			ID            string `json:"id"`
+			Relationships struct {
+				Issue struct {
+					Data struct {
+						ID string `json:"id"`
+					} `json:"data"`
+				} `json:"issue"`
+			} `json:"relationships"`
+		} `json:"data"`
+		Included []struct {
+			ID         string         `json:"id"`
+			Type       string         `json:"type"`
+			Attributes map[string]any `json:"attributes"`
+		} `json:"included"`
+	}
+	if json.Unmarshal(raw, &resp) != nil || len(resp.Included) == 0 {
+		return
+	}
+	issues := make(map[string]map[string]any, len(resp.Included))
+	for _, inc := range resp.Included {
+		if inc.Type == "issue" {
+			issues[inc.ID] = inc.Attributes
+		}
+	}
+	issueOf := make(map[string]string, len(resp.Data))
+	for _, d := range resp.Data {
+		if d.Relationships.Issue.Data.ID != "" {
+			issueOf[d.ID] = d.Relationships.Issue.Data.ID
+		}
+	}
+	for _, item := range items {
+		id, _ := item["id"].(string)
+		issueID := id
+		if rel, ok := issueOf[id]; ok {
+			issueID = rel
+		}
+		for k, v := range issues[issueID] {
+			if _, exists := item[k]; !exists {
+				item[k] = v
+			}
+		}
+	}
 }
 
 // irMergePersonaIssues merges per-persona issue lists (each already
@@ -235,7 +294,7 @@ Examples:
 					return nil, mapErr
 				}
 				body := irBuildIssueSearchBody(q, from, to, apiValue)
-				data, postErr := c.PostRead(context.Background(), "api/v2/error-tracking/issues/search", body)
+				data, postErr := c.PostRead(context.Background(), irIssueSearchPath, body)
 				if postErr != nil {
 					return nil, postErr
 				}
@@ -250,7 +309,7 @@ Examples:
 				return mapErr
 			}
 			body := irBuildIssueSearchBody(q, from, to, apiValue)
-			data, postErr := c.PostRead(context.Background(), "api/v2/error-tracking/issues/search", body)
+			data, postErr := c.PostRead(context.Background(), irIssueSearchPath, body)
 			if postErr != nil {
 				return postErr
 			}
@@ -259,6 +318,7 @@ Examples:
 			if err := json.Unmarshal(flattened, &items); err != nil {
 				return fmt.Errorf("parse issue search response: %w", err)
 			}
+			irMergeIncludedIssues(items, data)
 		}
 
 		total := len(items)
