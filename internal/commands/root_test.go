@@ -76,18 +76,47 @@ func runCLI(t *testing.T, ct *captureTransport, args ...string) (string, error) 
 // the test log.
 func runCLIWithEnv(t *testing.T, ct *captureTransport, args ...string) (string, error) {
 	t.Helper()
+	devnull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { devnull.Close() })
+	return runCLIInto(t, ct, devnull, args...)
+}
+
+// runCLIStdout is runCLI for tests about what a command prints: it returns the
+// data written to os.Stdout (printData output) instead of discarding it.
+func runCLIStdout(t *testing.T, ct *captureTransport, args ...string) (stdout string, err error) {
+	t.Helper()
+	t.Setenv("DD_API_KEY", "test-api")
+	t.Setenv("DD_APP_KEY", "test-app")
+	t.Setenv("DD_SITE", "")
+	t.Setenv("HOME", t.TempDir())
+	f, ferr := os.CreateTemp(t.TempDir(), "stdout")
+	if ferr != nil {
+		t.Fatal(ferr)
+	}
+	defer f.Close()
+	_, err = runCLIInto(t, ct, f, args...)
+	b, rerr := os.ReadFile(f.Name())
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	return string(b), err
+}
+
+// runCLIInto runs the command with os.Stdout replaced by stdout for the
+// duration of the call.
+func runCLIInto(t *testing.T, ct *captureTransport, stdout *os.File, args ...string) (string, error) {
+	t.Helper()
 	origTransport := http.DefaultTransport
 	http.DefaultTransport = ct
 	t.Cleanup(func() { http.DefaultTransport = origTransport })
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
-	devnull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
 	origStdout := os.Stdout
-	os.Stdout = devnull
-	t.Cleanup(func() { os.Stdout = origStdout; devnull.Close() })
+	os.Stdout = stdout
+	defer func() { os.Stdout = origStdout }()
 
 	resetFlags(rootCmd)
 	yesFlag, dryRunFlag = false, false
