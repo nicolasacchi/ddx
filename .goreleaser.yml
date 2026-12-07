@@ -4,7 +4,8 @@ builds:
   - main: ./cmd/ddx
     binary: ddx
     ldflags:
-      - -s -w -X main.version={{.Version}}
+      # "v" prefix so a release binary reports the tag (v0.4.0), like `make build`.
+      - -s -w -X main.version=v{{.Version}}
     env:
       - CGO_ENABLED=0
     goos:

@@ -4,15 +4,30 @@ CLI for the [Datadog](https://www.datadoghq.com/) API. 35 command groups coverin
 
 ## Install
 
-Build from source (stamps the version into the binary; needs Go 1.27+):
+**Prebuilt binary** (Linux and macOS, amd64 and arm64) from the [latest release](https://github.com/nicolasacchi/ddx/releases/latest):
+
+```bash
+# pick your platform: linux_amd64, linux_arm64, darwin_amd64, darwin_arm64
+V=$(curl -fsSL https://api.github.com/repos/nicolasacchi/ddx/releases/latest | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4)
+curl -fsSL "https://github.com/nicolasacchi/ddx/releases/download/${V}/ddx_${V#v}_darwin_arm64.tar.gz" | tar -xz ddx
+sudo mv ddx /usr/local/bin/
+```
+
+**With Go** (1.27+):
+
+```bash
+go install github.com/nicolasacchi/ddx/cmd/ddx@latest
+```
+
+**From source**:
 
 ```bash
 git clone https://github.com/nicolasacchi/ddx.git
 cd ddx
-make install   # → ~/go/bin/ddx, `ddx --version` prints the git tag
+make install   # → ~/go/bin/ddx
 ```
 
-`go install github.com/nicolasacchi/ddx/cmd/ddx@latest` also works but reports version `dev`.
+`ddx --version` reports the version on all three paths (the release tag for a binary or `go install`, `git describe` for a source build).
 
 ## Quick Start
 
