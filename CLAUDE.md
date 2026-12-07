@@ -939,7 +939,8 @@ Fleet-canonical table (`clicore/cierrors.ExitCodeFor`).
 ## Architecture
 
 ```
-cmd/ddx/main.go              Entry point, version injection, exit codes
+cmd/ddx/main.go              Entry point, exit codes
+cmd/ddx/version.go           resolveVersion: stamped version, else the module version, else "dev"
 internal/
   client/client.go            HTTP client, DD auth headers, retries, dual pagination
   client/errors.go            APIError with ExitCode(), hints
@@ -972,6 +973,16 @@ internal/
 - **Required flags** use `mustRequireFlag(cmd, "a", "b")` rather than an unchecked `cmd.MarkFlagRequired`.
 - **Lint is a blocking CI step** (`.golangci.yml`, golangci-lint v2: errcheck, govet, ineffassign, staticcheck, unused, bodyclose, misspell, unconvert, unparam). Run `make lint` before pushing; the binary must be built with a Go version >= the one in `go.mod`.
 - **New commands get a request test**: add a row to `TestCommandRequests` (`internal/commands/requests_test.go`), which runs the real cobra command against a capturing transport and pins method, path, query and body.
+
+## Releasing
+
+```bash
+git tag -a v0.4.0 -m "ddx v0.4.0" && git push origin v0.4.0
+```
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`: it checks the tag points at a commit on `main`, re-runs the tests, then goreleaser (`.goreleaser.yml`) publishes a GitHub release with `ddx_<version>_<os>_<arch>.tar.gz` for linux/darwin × amd64/arm64, `checksums.txt` and a changelog built from the commit subjects since the previous tag (`docs:` and `test:` commits are left out). CI runs `goreleaser check` on every PR so the config cannot rot between releases.
+
+**Version reported by `ddx --version`** (`resolveVersion` in `cmd/ddx/version.go`): the value stamped with `-X main.version=` (make: `git describe`; goreleaser: `v<version>`), else the module version the Go toolchain records (`go install ...@v0.4.0` → `v0.4.0`), else `dev`.
 
 ## HTTP Client
 

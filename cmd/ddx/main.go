@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime/debug"
 
 	"github.com/nicolasacchi/ddx/internal/client"
 	"github.com/nicolasacchi/ddx/internal/commands"
@@ -13,7 +14,8 @@ import (
 var version = "dev"
 
 func main() {
-	commands.SetVersion(version)
+	info, ok := debug.ReadBuildInfo()
+	commands.SetVersion(resolveVersion(version, info, ok))
 	if err := commands.Execute(); err != nil {
 		// Data was already streamed to stdout: keep stdout a valid document and
 		// report on stderr only (exit code unchanged).
