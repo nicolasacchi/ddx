@@ -123,8 +123,17 @@ func isJSONMode() bool {
 func printData(command string, data []byte) error {
 	// Agent-mode row cap: under CLAUDECODE an unbounded list is capped to keep
 	// agent context manageable; an explicit --limit always wins. Shape-safe.
-	data = cliout.CapAgentArray(data, limitFlag)
+	data = capAgentRows(data)
 	return output.PrintData(command, data, isJSONMode(), jqFlag)
+}
+
+// capAgentRows applies the agent-mode row cap, except when the caller passed
+// an explicit --limit 0, which means "all rows".
+func capAgentRows(data []byte) []byte {
+	if limitFlag == 0 && rootCmd.PersistentFlags().Changed("limit") {
+		return data
+	}
+	return cliout.CapAgentArray(data, limitFlag)
 }
 
 func parseFrom() (int64, error) {
