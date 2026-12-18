@@ -50,8 +50,8 @@ Examples:
 				mu.Unlock()
 				return
 			}
-			alerting := filterByField(data, "overall_state", "Alert")
-			warning := filterByField(data, "overall_state", "Warn")
+			alerting := filterByState(data, "Alert")
+			warning := filterByState(data, "Warn")
 			mu.Lock()
 			result["monitors_alert"] = jsonLen(alerting)
 			result["monitors_warn"] = jsonLen(warning)

@@ -130,7 +130,7 @@ var monitorsListCmd = &cobra.Command{
 
 		// Filter by status client-side if requested
 		if status != "" {
-			data = filterByField(data, "overall_state", status)
+			data = filterByState(data, status)
 		}
 
 		return printData("monitors.list", data)
@@ -263,16 +263,16 @@ var monitorsDeleteCmd = &cobra.Command{
 	},
 }
 
-// filterByField filters a JSON array, keeping only objects whose string field
+// filterByState filters a JSON array, keeping only objects whose overall_state
 // matches value after state normalization (case-insensitive).
-func filterByField(data json.RawMessage, field, value string) json.RawMessage {
+func filterByState(data json.RawMessage, value string) json.RawMessage {
 	var items []map[string]any
 	if json.Unmarshal(data, &items) != nil {
 		return data
 	}
 	var filtered []map[string]any
 	for _, item := range items {
-		if v, ok := item[field]; ok {
+		if v, ok := item["overall_state"]; ok {
 			if s, ok := v.(string); ok && normalizeMonitorState(s) == normalizeMonitorState(value) {
 				filtered = append(filtered, item)
 			}

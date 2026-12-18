@@ -14,13 +14,13 @@ import (
 	"github.com/nicolasacchi/ddx/internal/client"
 )
 
-func TestFilterByFieldIsCaseInsensitive(t *testing.T) {
+func TestFilterByStateIsCaseInsensitive(t *testing.T) {
 	data := json.RawMessage(`[{"id":1,"overall_state":"Alert"},{"id":2,"overall_state":"No Data"},{"id":3,"overall_state":"OK"}]`)
 	for _, tc := range []struct {
 		status string
 		want   int
 	}{{"alert", 1}, {"Alert", 1}, {"no_data", 1}, {"NO DATA", 1}, {"ok", 1}, {"warn", 0}} {
-		got := filterByField(data, "overall_state", tc.status)
+		got := filterByState(data, tc.status)
 		var items []map[string]any
 		if err := json.Unmarshal(got, &items); err != nil {
 			t.Fatal(err)
