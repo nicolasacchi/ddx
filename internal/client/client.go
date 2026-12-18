@@ -191,13 +191,8 @@ func (c *Client) doRequest(ctx context.Context, method, rawURL string, body io.R
 		}
 	}
 
-	if c.verbose {
-		fmt.Fprintf(os.Stderr, "> %s %s\n", method, redact.URL(rawURL))
-		if len(bodyBytes) > 0 {
-			fmt.Fprintf(os.Stderr, "> Body: %s\n", redact.Body(bodyBytes))
-		}
-	}
-
+	// The dry-run gate runs before the verbose trace: a "> PUT ..." line under
+	// --dry-run -v reads as a request that went out, when none did.
 	if c.dryRunOut != nil && isWrite(method, readOnly) {
 		// A failed write of the preview has no recovery; the request is not
 		// sent either way.
@@ -206,6 +201,13 @@ func (c *Client) doRequest(ctx context.Context, method, rawURL string, body io.R
 			_, _ = fmt.Fprintf(c.dryRunOut, "%s\n", redact.Body(b))
 		}
 		return nil, ErrDryRun
+	}
+
+	if c.verbose {
+		fmt.Fprintf(os.Stderr, "> %s %s\n", method, redact.URL(rawURL))
+		if len(bodyBytes) > 0 {
+			fmt.Fprintf(os.Stderr, "> Body: %s\n", redact.Body(bodyBytes))
+		}
 	}
 
 	start := time.Now()
