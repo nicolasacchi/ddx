@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -315,5 +317,51 @@ func TestTransportErrorAfterRetriesMentionsRetries(t *testing.T) {
 	_, err = c.Post(context.Background(), "x", map[string]any{})
 	if err == nil || !strings.Contains(err.Error(), "request failed:") || strings.Contains(err.Error(), "retries") {
 		t.Fatalf("write POST: want a plain 'request failed', got %v", err)
+	}
+}
+
+// TestDryRunVerboseTracesOnlySentRequests: under --dry-run -v the "> METHOD"
+// trace must list only requests that actually go out. A "> PUT" line for a
+// blocked write reads as a write that was sent.
+func TestDryRunVerboseTracesOnlySentRequests(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origStderr := os.Stderr
+	os.Stderr = w
+	t.Cleanup(func() { os.Stderr = origStderr })
+
+	var out bytes.Buffer
+	c := New("k", "a", "datadoghq.eu", true)
+	c.SetBaseURL(srv.URL)
+	c.SetDryRun(&out)
+	ctx := context.Background()
+	_, getErr := c.Get(ctx, "nb", nil)
+	_, putErr := c.Put(ctx, "nb", map[string]any{"a": 1})
+
+	w.Close()
+	os.Stderr = origStderr
+	trace, _ := io.ReadAll(r)
+
+	if getErr != nil {
+		t.Fatalf("read under dry-run: %v", getErr)
+	}
+	if !errors.Is(putErr, ErrDryRun) {
+		t.Fatalf("write under dry-run: err = %v, want ErrDryRun", putErr)
+	}
+	if !strings.Contains(string(trace), "> GET ") {
+		t.Fatalf("verbose trace should show the GET that was sent, got %q", trace)
+	}
+	if strings.Contains(string(trace), "> PUT ") {
+		t.Fatalf("verbose trace shows a PUT that was never sent: %q", trace)
+	}
+	if !strings.Contains(out.String(), "would send PUT") {
+		t.Fatalf("dry-run notice missing: %q", out.String())
 	}
 }

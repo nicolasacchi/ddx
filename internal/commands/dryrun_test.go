@@ -223,3 +223,68 @@ func TestNotebooksEditReplaceRequiresYes(t *testing.T) {
 	resetFlags(rootCmd)
 	rootCmd.SetArgs(nil)
 }
+
+// notebookTransport answers GET with a notebook that has one cell, so
+// 'notebooks edit --append' gets past the fetch and the merge and reaches the
+// PUT. recordingTransport's {"data":[]} fails the parse first, so the tree walk
+// never exercises the --append write.
+type notebookTransport struct{ recordingTransport }
+
+func (nt *notebookTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	nt.mu.Lock()
+	nt.reqs = append(nt.reqs, r.Method+" "+r.URL.Path)
+	nt.mu.Unlock()
+	body := `{"data":{"id":7,"type":"notebooks","attributes":{"cells":[{"type":"notebook_cells","attributes":{"definition":{"type":"markdown","text":"old"}}}]}}}`
+	return &http.Response{
+		StatusCode: 200,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Request:    r,
+	}, nil
+}
+
+// TestDryRunNotebooksEditAppendSendsNoPut covers the path that wrote in v0.3.1:
+// 'notebooks edit --append --dry-run' fetches the notebook (a read, allowed),
+// merges the cells and must stop at the client instead of sending the PUT.
+func TestDryRunNotebooksEditAppendSendsNoPut(t *testing.T) {
+	nt := &notebookTransport{}
+	origTransport := http.DefaultTransport
+	http.DefaultTransport = nt
+	t.Cleanup(func() { http.DefaultTransport = origTransport })
+	t.Setenv("DD_API_KEY", "test-api")
+	t.Setenv("DD_APP_KEY", "test-app")
+	t.Setenv("HOME", t.TempDir())
+
+	// The client prints the dry-run notice on os.Stdout; capture it.
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origStdout := os.Stdout
+	os.Stdout = w
+	t.Cleanup(func() { os.Stdout = origStdout })
+
+	resetFlags(rootCmd)
+	var out bytes.Buffer
+	rootCmd.SetOut(&out)
+	rootCmd.SetArgs([]string{"notebooks", "edit", "7", "--append",
+		"--cells", `[{"type":"notebook_cells","attributes":{"definition":{"type":"markdown","text":"new"}}}]`,
+		"--dry-run"})
+	execErr := Execute()
+	w.Close()
+	os.Stdout = origStdout
+	printed, _ := io.ReadAll(r)
+	resetFlags(rootCmd)
+	rootCmd.SetArgs(nil)
+
+	if execErr != nil {
+		t.Fatalf("dry-run must exit 0, got %v", execErr)
+	}
+	if len(nt.reqs) != 1 || nt.reqs[0] != "GET /api/v1/notebooks/7" {
+		t.Fatalf("want only the notebook GET, got %v", nt.reqs)
+	}
+	got := string(printed)
+	if !strings.Contains(got, "would send PUT") || !strings.Contains(got, `"old"`) || !strings.Contains(got, `"new"`) {
+		t.Fatalf("dry-run should describe the PUT with the merged cells, got %q", got)
+	}
+}
