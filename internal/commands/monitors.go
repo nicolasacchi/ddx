@@ -4,11 +4,75 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/nicolasacchi/ddx/internal/client"
 )
+
+// monitorsPageSize is the page size used when --limit 0 asks for every monitor.
+const monitorsPageSize = 1000
+
+// monitorStates are the overall_state values a monitor can report, keyed by
+// their normalized form (lowercase, spaces as underscores).
+var monitorStates = map[string]bool{
+	"alert": true, "warn": true, "ok": true, "no_data": true,
+	"skipped": true, "ignored": true, "unknown": true,
+}
+
+// normalizeMonitorState lowercases a state and maps spaces to underscores, so
+// "alert", "Alert", "No Data" and "no_data" compare equal.
+func normalizeMonitorState(s string) string {
+	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(s)), " ", "_")
+}
+
+// parseMonitorStatus validates a --status value and returns its normalized
+// form, or a validation error (exit 3) for an unknown state.
+func parseMonitorStatus(v string) (string, error) {
+	n := normalizeMonitorState(v)
+	if !monitorStates[n] {
+		return "", &client.APIError{
+			StatusCode: http.StatusBadRequest,
+			Detail:     fmt.Sprintf("invalid --status %q", v),
+			Hint:       "use one of: alert, warn, ok, no_data, skipped, ignored, unknown",
+		}
+	}
+	return n, nil
+}
+
+// listMonitors fetches monitors. With limit > 0 it asks for one page of that
+// size; with limit 0 it pages until the API returns a short page.
+func listMonitors(ctx context.Context, c *client.Client, params url.Values, limit int) (json.RawMessage, error) {
+	if limit > 0 {
+		params.Set("page_size", strconv.Itoa(limit))
+		return c.Get(ctx, "api/v1/monitor", params)
+	}
+	params.Set("page_size", strconv.Itoa(monitorsPageSize))
+	var all []json.RawMessage
+	for page := 0; ; page++ {
+		params.Set("page", strconv.Itoa(page))
+		data, err := c.Get(ctx, "api/v1/monitor", params)
+		if err != nil {
+			return nil, err
+		}
+		var items []json.RawMessage
+		if err := json.Unmarshal(data, &items); err != nil {
+			return data, nil
+		}
+		all = append(all, items...)
+		if len(items) < monitorsPageSize {
+			break
+		}
+	}
+	if all == nil {
+		all = []json.RawMessage{}
+	}
+	return json.Marshal(all)
+}
 
 var (
 	monitorsTags   string
@@ -42,6 +106,13 @@ var monitorsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List monitors",
 	RunE: func(cmd *cobra.Command, args []string) error {
+		status := ""
+		if monitorsStatus != "" {
+			var err error
+			if status, err = parseMonitorStatus(monitorsStatus); err != nil {
+				return err
+			}
+		}
 		c, err := getClient(cmd)
 		if err != nil {
 			return err
@@ -51,18 +122,15 @@ var monitorsListCmd = &cobra.Command{
 		if monitorsTags != "" {
 			params.Set("monitor_tags", monitorsTags)
 		}
-		if limitFlag > 0 {
-			params.Set("page_size", strconv.Itoa(limitFlag))
-		}
 
-		data, err := c.Get(context.Background(), "api/v1/monitor", params)
+		data, err := listMonitors(context.Background(), c, params, limitFlag)
 		if err != nil {
 			return err
 		}
 
 		// Filter by status client-side if requested
-		if monitorsStatus != "" {
-			data = filterByField(data, "overall_state", monitorsStatus)
+		if status != "" {
+			data = filterByField(data, "overall_state", status)
 		}
 
 		return printData("monitors.list", data)
@@ -195,7 +263,8 @@ var monitorsDeleteCmd = &cobra.Command{
 	},
 }
 
-// filterByField filters a JSON array, keeping only objects where field == value.
+// filterByField filters a JSON array, keeping only objects whose string field
+// matches value after state normalization (case-insensitive).
 func filterByField(data json.RawMessage, field, value string) json.RawMessage {
 	var items []map[string]any
 	if json.Unmarshal(data, &items) != nil {
@@ -204,7 +273,7 @@ func filterByField(data json.RawMessage, field, value string) json.RawMessage {
 	var filtered []map[string]any
 	for _, item := range items {
 		if v, ok := item[field]; ok {
-			if s, ok := v.(string); ok && s == value {
+			if s, ok := v.(string); ok && normalizeMonitorState(s) == normalizeMonitorState(value) {
 				filtered = append(filtered, item)
 			}
 		}
