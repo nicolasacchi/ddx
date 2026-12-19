@@ -929,7 +929,7 @@ An empty `--jq` result against non-empty data prints a 5-line gjson cheat-sheet 
 | 0 | Success |
 | 1 | API/network error |
 | 2 | Auth error (401/403) |
-| 3 | Validation (400) |
+| 3 | Validation (400, 409, 422) |
 | 4 | Not found (404) |
 | 5 | Rate limited (429) |
 | 6 | Write refused — confirmation required (`write_locked`); re-run with `--yes` |

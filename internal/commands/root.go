@@ -133,7 +133,7 @@ func capAgentRows(data []byte) []byte {
 	if limitFlag == 0 && rootCmd.PersistentFlags().Changed("limit") {
 		return data
 	}
-	return cliout.CapAgentArray(data, limitFlag)
+	return cliout.CapAgentArrayFlag(data, limitFlag, "limit")
 }
 
 func parseFrom() (int64, error) {

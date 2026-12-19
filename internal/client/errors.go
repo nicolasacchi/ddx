@@ -39,7 +39,8 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("API error %d", e.StatusCode)
 }
 
-// ExitCode delegates to the fleet-canonical table (auth=2, validation=3,
+// ExitCode delegates to the fleet-canonical table (auth=2, validation=3
+// for 400/409/422,
 // not_found=4, rate_limited=5, write_locked=6, async_timeout=7, else 1).
 func (e *APIError) ExitCode() int {
 	return cierrors.ExitCodeFor(e.StatusCode, e.Kind)

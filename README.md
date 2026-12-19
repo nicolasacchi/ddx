@@ -141,7 +141,10 @@ ddx monitors list --jq '#.{id:id,name:name}'   # gjson filter
 | 0 | Success |
 | 1 | API or network error |
 | 2 | Authentication error (401/403) |
+| 3 | Validation (400, 409, 422) |
 | 4 | Not found (404) |
+| 5 | Rate limited (429) |
+| 6 | Write refused, confirmation required (re-run with `--yes`) |
 
 ## Commands
 
