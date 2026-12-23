@@ -55,7 +55,7 @@ Examples:
 		}
 
 		params := url.Values{}
-		params.Set("page[size]", strconv.Itoa(limitFlag))
+		params.Set("page[size]", strconv.Itoa(pageLimit()))
 		if driftTeamsQuery != "" {
 			params.Set("filter[keyword]", driftTeamsQuery)
 		}

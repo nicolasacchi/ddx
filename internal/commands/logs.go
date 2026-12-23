@@ -85,7 +85,7 @@ Examples:
 			},
 			"sort": logsSort,
 			"page": map[string]any{
-				"limit": limitFlag,
+				"limit": pageLimit(),
 			},
 		}
 

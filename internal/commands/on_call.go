@@ -70,7 +70,7 @@ var onCallTeamsCmd = &cobra.Command{
 			return err
 		}
 		params := url.Values{}
-		params.Set("page[size]", strconv.Itoa(limitFlag))
+		params.Set("page[size]", strconv.Itoa(pageLimit()))
 		data, err := c.Get(context.Background(), "api/v2/team", params)
 		if err != nil {
 			return err

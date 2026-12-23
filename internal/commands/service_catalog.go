@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"net/url"
+	"strconv"
 
 	"github.com/spf13/cobra"
 )
@@ -27,7 +28,7 @@ var scListCmd = &cobra.Command{
 			return err
 		}
 		params := url.Values{}
-		params.Set("page[size]", "50")
+		params.Set("page[size]", strconv.Itoa(pageLimit()))
 		data, err := c.Get(context.Background(), "api/v2/services/definitions", params)
 		if err != nil {
 			return err

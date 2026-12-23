@@ -34,7 +34,7 @@ func init() {
 	notebooksCmd.AddCommand(notebooksDeleteCmd)
 
 	notebooksSearchCmd.Flags().StringVar(&notebooksQuery, "query", "", "Search by name or content")
-	notebooksSearchCmd.Flags().StringVar(&notebooksSort, "sort", "-modified_at", "Sort field")
+	notebooksSearchCmd.Flags().StringVar(&notebooksSort, "sort", "modified", "Sort field: modified, created, name")
 
 	notebooksCreateCmd.Flags().StringVar(&nbName, "name", "", "Notebook name (required)")
 	notebooksCreateCmd.Flags().StringVar(&nbCells, "cells", "", "JSON cells array, @file.json, or @- for stdin (required)")
@@ -63,7 +63,7 @@ var notebooksListCmd = &cobra.Command{
 		}
 
 		params := url.Values{}
-		params.Set("count", strconv.Itoa(limitFlag))
+		params.Set("count", strconv.Itoa(pageLimit()))
 
 		data, err := c.Get(context.Background(), "api/v1/notebooks", params)
 		if err != nil {
@@ -105,7 +105,7 @@ var notebooksSearchCmd = &cobra.Command{
 			params.Set("query", notebooksQuery)
 		}
 		params.Set("sort_field", notebooksSort)
-		params.Set("count", strconv.Itoa(limitFlag))
+		params.Set("count", strconv.Itoa(pageLimit()))
 
 		data, err := c.Get(context.Background(), "api/v1/notebooks", params)
 		if err != nil {

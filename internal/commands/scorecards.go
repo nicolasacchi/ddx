@@ -61,7 +61,7 @@ Examples:
 		}
 
 		params := url.Values{}
-		params.Set("page[size]", strconv.Itoa(limitFlag))
+		params.Set("page[size]", strconv.Itoa(pageLimit()))
 		if driftScorecardsID != "" {
 			params.Set("filter[scorecard][id]", driftScorecardsID)
 		}
@@ -97,7 +97,7 @@ Examples:
 		}
 
 		params := url.Values{}
-		params.Set("page[size]", strconv.Itoa(limitFlag))
+		params.Set("page[size]", strconv.Itoa(pageLimit()))
 		if driftRulesIncludeScorecard {
 			params.Set("include", "scorecard")
 		}

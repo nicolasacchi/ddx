@@ -53,7 +53,25 @@ func flattenV2Items(data json.RawMessage) json.RawMessage {
 // expects JSON. Warnings, and the notes that say a multi-request result is
 // incomplete, still print with --quiet.
 func extractWithMeta(raw json.RawMessage, cmd string) json.RawMessage {
-	return extractWithMetaTo(os.Stderr, raw, cmd, limitFlag, quietFlag)
+	return extractWithMetaTo(os.Stderr, raw, cmd, pageLimit(), quietFlag)
+}
+
+const (
+	// fullPage is the page --limit 0 asks for: every list endpoint accepts it.
+	fullPage = 1000
+	// maxPage is the most rows the event searches (logs, spans, RUM, events,
+	// audit) return in one call; they refuse a higher limit.
+	maxPage = 5000
+)
+
+// pageLimit is --limit for a command that reads one page. A 0 is never sent as
+// it is: most endpoints answer it with an empty list, which reads as "nothing
+// found", and others with an error or a short page.
+func pageLimit() int {
+	if limitFlag == 0 {
+		return fullPage
+	}
+	return limitFlag
 }
 
 // hasAggregateCmd lists the extractWithMeta labels that have a sibling
@@ -82,7 +100,9 @@ func extractWithMetaTo(w io.Writer, raw json.RawMessage, cmd string, limit int, 
 		if wrapper.Meta.Page.After != "" && limit > 0 && !quiet {
 			var rows []json.RawMessage
 			if json.Unmarshal(wrapper.Data, &rows) == nil && len(rows) == limit {
-				if hasAggregateCmd[cmd] {
+				if limit >= maxPage {
+					emitf(w, "%s: showing %d, more results exist; that is the most one call returns: narrow the search or the time range (--from, --to)\n", cmd, len(rows))
+				} else if hasAggregateCmd[cmd] {
 					emitf(w, "%s: showing %d, more results exist; raise --limit or use \"%s aggregate\" for counts\n", cmd, len(rows), cmd)
 				} else {
 					emitf(w, "%s: showing %d, more results exist; raise --limit\n", cmd, len(rows))

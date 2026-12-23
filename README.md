@@ -110,7 +110,7 @@ Switch projects: `ddx --project staging monitors list`
 | `--jq` | | | gjson path filter |
 | `--from` | | `1h` | Time range start: look-back (`1h`, `7d`, `1h30m`), `now-2h`, RFC3339, UTC date (`2026-03-19`, `2026-03-19T09`, `2026-03-19 09:00`) or epoch seconds/ms |
 | `--to` | | `now` | Time range end (same forms, plus `now+1h`); must be after `--from` |
-| `--limit` | | 50 | Max results (0 or greater). `usage`, `cost` and `flags` print every row unless you pass it |
+| `--limit` | | 50 | Max results. With 0, `monitors list`, `hosts list` and `incidents list` read every page; most commands that read one page ask for 1,000 rows (the event searches accept up to 5,000). `usage`, `cost` and `flags` print every row unless you pass it |
 | `--verbose` | `-v` | false | Print request/response to stderr |
 | `--quiet` | `-q` | false | Suppress informational notes on stderr (counts, tips, "more results exist", the agent-mode row-cap note). Warnings and notes about an incomplete multi-request result still print |
 | `--dry-run` | | false | No command sends a state-changing request; the mutation is printed and ddx exits 0 (reads still run) |
@@ -124,7 +124,7 @@ Switch projects: `ddx --project staging monitors list`
 
 If a `--jq` filter comes back empty against non-empty data (a likely syntax mistake, not an intentionally-empty result), ddx prints a short gjson path cheat-sheet to stderr once per invocation — never to stdout, so it never pollutes JSON/table output.
 
-Search commands (`logs search`, `rum events`, `traces search`, `events search`) are capped by `--limit`, and the API does not always return a total. When a page comes back full and the API reports more results (`meta.page.after`), ddx prints `<cmd>: showing N, more results exist; raise --limit or use "<cmd> aggregate" for counts` on stderr (the `aggregate` hint only where that command exists). A `N total results` line appears only when the API supplies a total.
+Search commands (`logs search`, `rum events`, `traces search`, `events search`) are capped by `--limit`, and the API does not always return a total. When a page comes back full and the API reports more results (`meta.page.after`), ddx prints `<cmd>: showing N, more results exist; raise --limit or use "<cmd> aggregate" for counts` on stderr (the `aggregate` hint only where that command exists); at 5,000 rows, the most one call returns, it says to narrow the search or the time range. A `N total results` line appears only when the API supplies a total.
 
 Examples:
 ```bash

@@ -51,7 +51,7 @@ Examples:
 			},
 			"sort": "-timestamp",
 			"page": map[string]any{
-				"limit": limitFlag,
+				"limit": pageLimit(),
 			},
 		}
 
@@ -60,6 +60,6 @@ Examples:
 			return err
 		}
 
-		return printData("", extractData(data))
+		return printData("", extractWithMeta(data, "audit logs"))
 	},
 }

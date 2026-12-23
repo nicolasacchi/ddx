@@ -64,7 +64,7 @@ Examples:
 			return err
 		}
 
-		body := spanSearchBody(tracesQuery, from, to, limitFlag)
+		body := spanSearchBody(tracesQuery, from, to, pageLimit())
 		data, err := c.PostRead(context.Background(), "api/v2/spans/events/search", body)
 		if err != nil {
 			return err
@@ -195,7 +195,7 @@ var tracesListCmd = &cobra.Command{
 			q = "service:" + tracesService
 		}
 
-		body := spanSearchBody(q, from, to, limitFlag)
+		body := spanSearchBody(q, from, to, pageLimit())
 		data, err := c.PostRead(context.Background(), "api/v2/spans/events/search", body)
 		if err != nil {
 			return err

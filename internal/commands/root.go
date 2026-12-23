@@ -103,12 +103,18 @@ func Execute() error {
 	return err
 }
 
+// testBaseURL sends every command to a test server.
+var testBaseURL string
+
 func getClient(_ *cobra.Command) (*client.Client, error) {
 	creds, err := config.LoadCredentials(apiKeyFlag, appKeyFlag, siteFlag, projectFlag)
 	if err != nil {
 		return nil, err
 	}
 	c := client.New(creds.APIKey, creds.AppKey, creds.Site, verboseFlag)
+	if testBaseURL != "" {
+		c.SetBaseURL(testBaseURL)
+	}
 	if dryRunFlag {
 		// Single chokepoint: no command can send a state-changing request
 		// while --dry-run is set (reads still work).
