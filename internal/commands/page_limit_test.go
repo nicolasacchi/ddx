@@ -3,6 +3,7 @@ package commands
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ func runAgainst(t *testing.T, handler http.HandlerFunc, args ...string) string {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	oldLimit, oldOut := limitFlag, os.Stdout
+	oldQuiet, oldJSON, oldAPI, oldApp := quietFlag, jsonFlag, apiKeyFlag, appKeyFlag
 	limitChanged := rootCmd.PersistentFlags().Lookup("limit").Changed
 	testBaseURL = srv.URL
 	r, w, err := os.Pipe()
@@ -28,6 +30,7 @@ func runAgainst(t *testing.T, handler http.HandlerFunc, args ...string) string {
 	defer func() {
 		srv.Close()
 		os.Stdout, testBaseURL, limitFlag = oldOut, "", oldLimit
+		quietFlag, jsonFlag, apiKeyFlag, appKeyFlag = oldQuiet, oldJSON, oldAPI, oldApp
 		rootCmd.PersistentFlags().Lookup("limit").Changed = limitChanged
 		rootCmd.SetArgs(nil)
 	}()
@@ -52,7 +55,7 @@ func TestLimitZeroAsksForAFullPage(t *testing.T) {
 		"events search --query a", "events list", "audit-logs search", "security signals", "profile list --service a",
 		"cicd pipelines", "notebooks list", "notebooks search", "monitors search", "teams list",
 		"scorecards list", "scorecards rules", "metrics tag-rules list", "users list", "cases list",
-		"service-catalog list",
+		"service-catalog list", "on-call teams",
 	} {
 		t.Run(line, func(t *testing.T) {
 			var sent []string
@@ -68,6 +71,30 @@ func TestLimitZeroAsksForAFullPage(t *testing.T) {
 				t.Errorf("sizes sent: %v, want 1000", sent)
 			}
 		})
+	}
+}
+
+// hosts list and incidents list read every page with --limit 0.
+func TestLimitZeroReadsEveryPage(t *testing.T) {
+	page := func(n int) string { return strings.TrimSuffix(strings.Repeat(`{"id":"a"},`, n), ",") }
+	for line, c := range map[string]struct {
+		offset, format string
+		size           int
+	}{
+		"hosts list":     {"start", `{"host_list":[%s],"total_matching":%d}`, 1000},
+		"incidents list": {"page[offset]", `{"data":{"attributes":{"incidents":[%s],"total":%d}}}`, 100},
+	} {
+		out := runAgainst(t, func(w http.ResponseWriter, r *http.Request) {
+			rows := c.size
+			if r.URL.Query().Get(c.offset) != "0" {
+				rows = 3
+			}
+			_, _ = fmt.Fprintf(w, c.format, page(rows), c.size+3)
+		}, append(strings.Fields(line), "--limit", "0", "--json")...)
+		var got []any
+		if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != c.size+3 {
+			t.Errorf("%s: %d rows, %v; want %d", line, len(got), err, c.size+3)
+		}
 	}
 }
 
