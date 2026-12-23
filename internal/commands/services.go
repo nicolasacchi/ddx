@@ -39,6 +39,8 @@ var servicesCmd = &cobra.Command{
 var servicesListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List APM services",
+	Long: `List the services of the Service Catalog, plus the services that APM saw in the
+last 24 hours: --from and --to do not apply.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {

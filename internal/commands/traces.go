@@ -208,7 +208,8 @@ var tracesListCmd = &cobra.Command{
 var tracesGetCmd = &cobra.Command{
 	Use:   "get <trace-id>",
 	Short: "Get a trace by ID with optional hierarchy view",
-	Long: `Fetch a complete trace by its ID.
+	Long: `Fetch a trace by its ID. Searches the last 48 hours and returns at most 200
+spans: --from and --to do not apply.
 
 Use --service-entry-only to collapse internal spans to service boundaries.
 Use --include-path to filter spans matching a specific service.

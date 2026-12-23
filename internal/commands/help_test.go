@@ -3,6 +3,7 @@ package commands
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func globalFlagsBlock(t *testing.T, path ...string) string {
@@ -22,8 +23,8 @@ func globalFlagsBlock(t *testing.T, path ...string) string {
 // descriptions.
 func TestHelp_GlobalFlags(t *testing.T) {
 	want := `  --dry-run, --from <1h, 7d, now-2h, RFC3339 or UTC date; default 1h>, --jq <gjson path, not jq>,
-  --json (automatic when piped), --limit <N; usage and cost: all rows unless set> (50), -q/--quiet,
-  --to <as --from; default now>, -v/--verbose, --yes (=--confirm);
+  --json (automatic when piped), --limit <N; usage, cost and flags: all rows unless set> (50),
+  -q/--quiet, --to <as --from; default now>, -v/--verbose, --yes (=--confirm);
   credentials (--api-key, --app-key, --project, --site) and details: ddx --help
 `
 	if got := globalFlagsBlock(t, "logs", "search"); got != want {
@@ -42,5 +43,22 @@ func TestHelp_GroupFlagsKeepTheirDescription(t *testing.T) {
 		if first, _, _ := strings.Cut(usage, "\n"); !strings.Contains(block, first) {
 			t.Errorf("--%s lost its description:\n%s", name, block)
 		}
+	}
+}
+
+// The help states the default window, so it must be the one the code uses.
+func TestHelp_FromDefaultIsTrue(t *testing.T) {
+	old := fromFlag
+	fromFlag = ""
+	t.Cleanup(func() { fromFlag = old })
+	got, err := parseFrom()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ago := time.Since(time.Unix(got, 0)); ago < 59*time.Minute || ago > 61*time.Minute {
+		t.Errorf("parseFrom() without --from is %s ago, want 1h", ago)
+	}
+	if usage := rootCmd.PersistentFlags().Lookup("from").Usage; !strings.Contains(usage, "(default: 1h ago)") {
+		t.Errorf("--from does not state its default: %s", usage)
 	}
 }

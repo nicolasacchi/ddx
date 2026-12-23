@@ -165,7 +165,7 @@ func init() {
 	rootCmd.PersistentFlags().BoolVarP(&quietFlag, "quiet", "q", false, "Suppress informational notes on stderr (counts, tips, \"more results exist\", row-cap note)")
 	rootCmd.PersistentFlags().StringVar(&fromFlag, "from", "", "Time range start: 1h, 7d, now-2h, RFC3339 or a UTC date (default: 1h ago)")
 	rootCmd.PersistentFlags().StringVar(&toFlag, "to", "", "Time range end, same forms as --from (default: now)")
-	rootCmd.PersistentFlags().IntVar(&limitFlag, "limit", 50, "Max results to return (usage and cost print every row unless this is set)")
+	rootCmd.PersistentFlags().IntVar(&limitFlag, "limit", 50, "Max results to return (usage, cost and flags print every row unless this is set)")
 
 	// Subcommand pages get a short "Global Flags" block. All global flags exist
 	// here: confirm.go, the other file that defines some, is initialized first.
@@ -174,6 +174,6 @@ func init() {
 		"to":    "<as --from; default now>",
 		"jq":    "<gjson path, not jq>",
 		"json":  "(automatic when piped)",
-		"limit": "<N; usage and cost: all rows unless set>",
+		"limit": "<N; usage, cost and flags: all rows unless set>",
 	}, "api-key", "app-key", "site", "project")
 }
