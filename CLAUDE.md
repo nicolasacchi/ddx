@@ -40,7 +40,7 @@ site = "datadoghq.eu"
 | `--jq` | — | gjson path filter |
 | `--from` | `1h` | Time range start: bare duration = look-back (`1h`, `7d`, `1h30m`), `now-2h`/`now+2h`, RFC3339, zone-less UTC date/date-time (`2026-03-19`, `2026-03-19T09`, `2026-03-19T09:00:00`, `2026-03-19 09:00`), epoch seconds or ms (a bare number is always an epoch: `0` = 1970) |
 | `--to` | `now` | Time range end (same forms) |
-| `--limit` | 50 | Max results (0 or greater). The default does not apply to the `usage` and `cost` verbs, whose rows are meant to be summed (see [usage](#usage)), nor to `flags`: all rows are printed |
+| `--limit` | 50 | Max results. Never send a 0 to the API: one-page commands use `pageLimit()` (1,000 for 0), `hosts list`, `incidents list` and `monitors list` read every page. The default does not apply to the `usage` and `cost` verbs, whose rows are meant to be summed (see [usage](#usage)), nor to `flags`: all rows are printed |
 | `--verbose` | false | Print request/response to stderr |
 | `--quiet` | false | Suppress informational notes on stderr (result counts, tips, progress, "more results exist", the agent-mode row-cap note). Warnings and notes about an incomplete multi-request result (e.g. `pa list`) still print |
 | `--yes` / `--confirm` | false | Confirm destructive operations (mute/delete/cancel/resolve/submit) |
@@ -340,7 +340,7 @@ Recovery ops (`monitors unmute`, `notebooks create`, `notebooks edit --append`) 
 
 **Retry rule** (`internal/client/client.go`): transport errors/timeouts and 5xx are retried only for GET/HEAD/PUT/DELETE/OPTIONS and for **read-only POSTs**; HTTP 429 is retried for any method; `Retry-After` is capped at 60s. Search/aggregate/query endpoints MUST call `c.PostRead(...)`; `c.Post(...)` is for writes (incidents create, on-call page, metrics submit, monitors mute/unmute, notebooks create, ...) and is never re-sent after a timeout or 5xx. PATCH is not retried.
 
-**Search truncation hint**: `extractWithMeta` also reads `meta.page.after`; when it is non-empty and the row count equals `--limit`, it prints `<cmd>: showing N, more results exist; raise --limit or use "<cmd> aggregate" for counts` on stderr (logs, rum, traces/spans, events; the `aggregate` clause only where a sibling `aggregate` command exists: logs, rum).
+**Search truncation hint**: `extractWithMeta` also reads `meta.page.after`; when it is non-empty and the row count equals `--limit`, it prints `<cmd>: showing N, more results exist; raise --limit or use "<cmd> aggregate" for counts` on stderr (logs, rum, traces/spans, events, audit logs, security signals; at `maxPage` it says to narrow the search instead; the `aggregate` clause only where a sibling `aggregate` command exists: logs, rum).
 
 ### error-tracking
 

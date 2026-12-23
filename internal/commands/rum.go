@@ -164,7 +164,7 @@ Examples:
 			},
 			"sort": "-timestamp",
 			"page": map[string]any{
-				"limit": limitFlag,
+				"limit": pageLimit(),
 			},
 		}
 
@@ -206,7 +206,7 @@ var rumSessionsCmd = &cobra.Command{
 		params.Set("filter[query]", rumQuery)
 		params.Set("filter[from]", strconv.FormatInt(from*1000, 10))
 		params.Set("filter[to]", strconv.FormatInt(to*1000, 10))
-		params.Set("page[limit]", strconv.Itoa(limitFlag))
+		params.Set("page[limit]", strconv.Itoa(pageLimit()))
 
 		data, err := c.Get(context.Background(), "api/v2/rum/events", params)
 		if err != nil {

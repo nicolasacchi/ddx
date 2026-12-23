@@ -388,9 +388,7 @@ var cardinalityTagRulesListCmd = &cobra.Command{
 		}
 
 		params := url.Values{}
-		if limitFlag > 0 {
-			params.Set("page[limit]", strconv.Itoa(limitFlag))
-		}
+		params.Set("page[limit]", strconv.Itoa(pageLimit()))
 		if cardinalityRuleListOffset > 0 {
 			params.Set("page[offset]", strconv.Itoa(cardinalityRuleListOffset))
 		}

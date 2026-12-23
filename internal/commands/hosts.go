@@ -48,7 +48,7 @@ var hostsListCmd = &cobra.Command{
 			return err
 		}
 
-		if irHostsListAll {
+		if irHostsListAll || limitFlag == 0 {
 			const pageSize = 1000 // v1 hosts "count" max, per spec
 			fetch := func(offset, size int) ([]json.RawMessage, int, error) {
 				params := url.Values{}
@@ -64,9 +64,12 @@ var hostsListCmd = &cobra.Command{
 				}
 				return irParseHostsPage(data)
 			}
-			items, _, err := paginateOffset(fetch, pageSize, 20)
+			items, total, err := paginateOffset(fetch, pageSize, 20)
 			if err != nil {
 				return err
+			}
+			if total > len(items) {
+				fmt.Fprintf(os.Stderr, "hosts.list: INCOMPLETE: read %d of %d\n", len(items), total)
 			}
 			out, _ := json.Marshal(items)
 			return printData("", out)

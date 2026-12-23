@@ -123,7 +123,7 @@ Examples:
 			return err
 		}
 
-		if irIncidentsListAll {
+		if irIncidentsListAll || limitFlag == 0 {
 			const pageSize = 100 // page[size] max, per PageSize parameter in the spec
 			fetch := func(offset, size int) ([]json.RawMessage, int, error) {
 				params := url.Values{}
@@ -137,9 +137,12 @@ Examples:
 				}
 				return irParseIncidentSearchPage(data)
 			}
-			items, _, err := paginateOffset(fetch, pageSize, 20)
+			items, total, err := paginateOffset(fetch, pageSize, 20)
 			if err != nil {
 				return err
+			}
+			if total > len(items) {
+				fmt.Fprintf(os.Stderr, "incidents.list: INCOMPLETE: read %d of %d\n", len(items), total)
 			}
 			return printData("incidents.list", irFlattenIncidentItems(items))
 		}

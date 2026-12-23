@@ -63,7 +63,7 @@ var securitySignalsCmd = &cobra.Command{
 			},
 			"sort": "-timestamp",
 			"page": map[string]any{
-				"limit": limitFlag,
+				"limit": pageLimit(),
 			},
 		}
 
@@ -72,6 +72,6 @@ var securitySignalsCmd = &cobra.Command{
 			return err
 		}
 
-		return printData("", extractData(data))
+		return printData("", extractWithMeta(data, "security signals"))
 	},
 }

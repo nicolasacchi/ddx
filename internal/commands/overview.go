@@ -69,14 +69,15 @@ Examples:
 				mu.Unlock()
 				return
 			}
-			var resp struct {
-				Data json.RawMessage `json:"data"`
+			// The rows are one page; total counts every match.
+			_, total, err := irParseIncidentSearchPage(data)
+			mu.Lock()
+			if err != nil {
+				result["incidents_error"] = err.Error()
+			} else {
+				result["active_incidents"] = total
 			}
-			if json.Unmarshal(data, &resp) == nil {
-				mu.Lock()
-				result["active_incidents"] = jsonLen(resp.Data)
-				mu.Unlock()
-			}
+			mu.Unlock()
 		}()
 
 		// Error tracking top issues

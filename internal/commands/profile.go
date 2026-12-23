@@ -189,7 +189,7 @@ Examples:
 				"from":  timeToISO(from),
 				"to":    timeToISO(to),
 			},
-			"page": map[string]any{"limit": limitFlag},
+			"page": map[string]any{"limit": pageLimit()},
 		}
 
 		raw, err := c.PostRead(context.Background(), profileListEndpoint, body)

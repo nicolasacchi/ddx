@@ -71,7 +71,7 @@ func runEventsSearch(cmd *cobra.Command, args []string) error {
 	if cmd.Name() == "list" {
 		query = eventsListQuery
 	}
-	body := eventsSearchBody(query, eventsSort, from, to, limitFlag)
+	body := eventsSearchBody(query, eventsSort, from, to, pageLimit())
 
 	data, err := c.PostRead(context.Background(), "api/v2/events/search", body)
 	if err != nil {

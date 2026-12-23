@@ -38,9 +38,7 @@ func cicdParams(query string) (url.Values, error) {
 	}
 	params.Set("filter[from]", timeToISO(from))
 	params.Set("filter[to]", timeToISO(to))
-	if limitFlag > 0 {
-		params.Set("page[limit]", strconv.Itoa(limitFlag))
-	}
+	params.Set("page[limit]", strconv.Itoa(pageLimit()))
 	return params, nil
 }
 

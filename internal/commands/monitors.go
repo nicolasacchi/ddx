@@ -177,7 +177,7 @@ Examples:
 		if monitorsSort != "" {
 			params.Set("sort", monitorsSort)
 		}
-		params.Set("per_page", strconv.Itoa(limitFlag))
+		params.Set("per_page", strconv.Itoa(pageLimit()))
 
 		data, err := c.Get(context.Background(), "api/v1/monitor/search", params)
 		if err != nil {
