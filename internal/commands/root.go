@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/nicolasacchi/clicore/cobrahelp"
 	cliout "github.com/nicolasacchi/clicore/output"
 	"github.com/nicolasacchi/ddx/internal/client"
 	"github.com/nicolasacchi/ddx/internal/config"
@@ -159,10 +160,20 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&siteFlag, "site", "", "Datadog site (overrides DD_SITE, default: datadoghq.eu)")
 	rootCmd.PersistentFlags().StringVar(&projectFlag, "project", "", "Use a named project from config file")
 	rootCmd.PersistentFlags().BoolVar(&jsonFlag, "json", false, "Force JSON output (auto-enabled when stdout is not a TTY)")
-	rootCmd.PersistentFlags().StringVar(&jqFlag, "jq", "", "Apply gjson path filter to JSON output")
+	rootCmd.PersistentFlags().StringVar(&jqFlag, "jq", "", "Filter the JSON output with a gjson path (not jq syntax)")
 	rootCmd.PersistentFlags().BoolVarP(&verboseFlag, "verbose", "v", false, "Print request/response details to stderr")
 	rootCmd.PersistentFlags().BoolVarP(&quietFlag, "quiet", "q", false, "Suppress informational notes on stderr (counts, tips, \"more results exist\", row-cap note)")
-	rootCmd.PersistentFlags().StringVar(&fromFlag, "from", "", "Time range start (e.g., 1h, 7d, now-2h, RFC3339)")
-	rootCmd.PersistentFlags().StringVar(&toFlag, "to", "", "Time range end (default: now)")
-	rootCmd.PersistentFlags().IntVar(&limitFlag, "limit", 50, "Max results to return (usage and cost print every row unless this is set)")
+	rootCmd.PersistentFlags().StringVar(&fromFlag, "from", "", "Time range start: 1h, 7d, now-2h, RFC3339 or a UTC date (default: 1h ago)")
+	rootCmd.PersistentFlags().StringVar(&toFlag, "to", "", "Time range end, same forms as --from (default: now)")
+	rootCmd.PersistentFlags().IntVar(&limitFlag, "limit", 50, "Max results to return (usage, cost and flags print every row unless this is set)")
+
+	// Subcommand pages get a short "Global Flags" block. All global flags exist
+	// here: confirm.go, the other file that defines some, is initialized first.
+	cobrahelp.Compact(rootCmd, map[string]string{
+		"from":  "<1h, 7d, now-2h, RFC3339 or UTC date; default 1h>",
+		"to":    "<as --from; default now>",
+		"jq":    "<gjson path, not jq>",
+		"json":  "(automatic when piped)",
+		"limit": "<N; usage, cost and flags: all rows unless set>",
+	}, "api-key", "app-key", "site", "project")
 }

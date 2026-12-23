@@ -97,6 +97,7 @@ func usageSummaryParams(from int64) (url.Values, error) {
 var usageSummaryCmd = &cobra.Command{
 	Use:   "summary",
 	Short: "Get usage summary",
+	Long:  "Get the usage summary of the month that --from falls in; --to does not apply.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {
