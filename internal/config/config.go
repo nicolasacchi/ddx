@@ -47,7 +47,7 @@ func loadConfigFile() (*Config, error) {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, ErrNoConfig
 		}
-		return nil, fmt.Errorf("config file %s: %w", path, err)
+		return nil, fmt.Errorf("config file %s: %w", path, cliconfig.SafeParseError(err))
 	}
 	return &cfg, nil
 }

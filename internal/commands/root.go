@@ -94,7 +94,7 @@ func (e *StreamedError) Error() string { return e.Err.Error() }
 func (e *StreamedError) Unwrap() error { return e.Err }
 
 func Execute() error {
-	err := rootCmd.Execute()
+	err := cobrahelp.Execute(rootCmd)
 	// --dry-run: the client already described the mutation and refused to send
 	// it; that is a successful preview, not a failure.
 	if errors.Is(err, client.ErrDryRun) {
