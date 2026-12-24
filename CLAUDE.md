@@ -655,7 +655,7 @@ Cell types: `markdown` (text), `metric` (timeseries graph), `logs` (log stream)
 ddx hosts list
 ddx hosts list --filter "prod"
 ddx hosts list --all
-ddx hosts query --tag "env:production" --group-by instance_type
+ddx hosts query --tag "env:production" --group-by instance-type
 ddx hosts query --tag "env:production" --sort -cpu
 ```
 
@@ -664,9 +664,9 @@ ddx hosts query --tag "env:production" --sort -cpu
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--filter` | — | Filter hosts by name (substring match) |
-| `--all` | false | Fetch every page (loops `start`/`count` pagination until `total_matching` is reached, capped at 20 pages) |
+| `--all` | false | Fetch every page (loops `start`/`count` pagination until `total_matching` is reached, capped at 20 pages), sorted by name |
 
-`hosts query` reads the same pages (`readHosts`), so `--group-by` counts every matching host; if the page budget runs out, an `INCOMPLETE` note says so, also with `--quiet`. With `--group-by` the pages are sorted by name, because the API's default order follows the CPU load. `--sort` takes the API's `sort_field` values (`hostSortFields`); the API silently sorts by cpu for any other, so ddx refuses them.
+`hosts query` reads the same pages (`readHosts`), so `--group-by` counts every matching host; if the page budget runs out, an `INCOMPLETE` note says so, also with `--quiet`. `readHosts` sorts the pages by name unless `--sort` is given (`--group-by` ignores it), because the API's default order follows the CPU load and moves between two pages. `--sort` takes the API's `sort_field` values (`hostSortFields`); the API silently sorts by cpu for any other, so ddx refuses them.
 
 ### slos
 
@@ -707,6 +707,8 @@ Only **one-time** schedules are supported — no recurrence modeling. Write-gate
 ddx synthetics list
 ddx synthetics get TEST_ID
 ```
+
+`list` prints `{"tests": [...], "total": N}`.
 
 ### on-call
 

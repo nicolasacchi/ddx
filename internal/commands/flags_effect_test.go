@@ -69,6 +69,19 @@ func TestHostsQueryCountsEveryHost(t *testing.T) {
 	}
 }
 
+// Without a sort the API follows the CPU load, which moves between two pages.
+func TestHostPagesHaveAFixedOrder(t *testing.T) {
+	for _, line := range []string{"hosts query", "hosts query --group-by os --sort -cpu", "hosts list --all", "hosts list --limit 0"} {
+		ct := &captureTransport{body: `{"host_list":[]}`}
+		if _, err := runCLI(t, ct, strings.Fields(line)...); err != nil {
+			t.Fatal(err)
+		}
+		if q := ct.reqs[0].Query; !strings.Contains(q, "sort_dir=asc&sort_field=name") {
+			t.Errorf("%s sent %s", line, q)
+		}
+	}
+}
+
 func TestHostsQuerySort(t *testing.T) {
 	for sort, want := range map[string]string{"name": "sort_dir=asc&sort_field=name", "-cpu": "sort_dir=desc&sort_field=cpu"} {
 		ct := &captureTransport{body: `{"host_list":[]}`}

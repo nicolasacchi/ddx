@@ -29,9 +29,6 @@ type pagedList struct {
 	byOffset  bool   // pageParam counts rows, not pages
 	firstPage int
 	maxSize   int // the largest page the API documents; default 100
-	// pageOneRepeats is for a list that may give the same rows for page 0 and
-	// page 1, so that a repeated second page is not the end.
-	pageOneRepeats bool
 
 	totalPath string                                           // gjson path of the total number of matching rows; "" = the API gives none
 	rows      func(json.RawMessage) ([]json.RawMessage, error) // default: the array in "data"
@@ -97,15 +94,13 @@ func readList(c *client.Client, l pagedList, limit int) ([]json.RawMessage, int,
 			return all[:limit], total, nil
 		}
 		switch {
-		case repeated && l.pageOneRepeats && page == 1:
-			next++
-			continue
 		case len(rows) == 0 || repeated:
 			if total > len(all) {
 				emitf(os.Stderr, "%s: INCOMPLETE: read %d of %d\n", l.name, len(all), total)
 			}
 			return all, total, nil
-		case total > 0 && len(all) >= total, total == 0 && len(rows) < size:
+		case len(rows) < size && len(all) >= total:
+			// A full page is never the end: some APIs give the rows of the page as the total.
 			return all, total, nil
 		}
 		first = rows[0]

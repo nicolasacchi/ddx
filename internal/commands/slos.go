@@ -29,10 +29,11 @@ var slosListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		// Every SLO: the API returns 1,000 per call.
+		// Every SLO: the API returns 1,000 per call. total_filtered_count is only
+		// the size of the page, whatever the documentation says.
 		rows, _, err := readList(c, pagedList{
 			name: "slos", path: "api/v1/slo",
-			pageParam: "offset", sizeParam: "limit", byOffset: true, maxSize: 1000, totalPath: "metadata.page.total_filtered_count",
+			pageParam: "offset", sizeParam: "limit", byOffset: true, maxSize: 1000, totalPath: "metadata.page.total_count",
 		}, 0)
 		if err != nil {
 			return err

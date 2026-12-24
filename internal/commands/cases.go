@@ -26,9 +26,10 @@ var casesListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		// The documentation gives 0 as the default page, the official client
-		// starts at 1. meta.page.total is a number of pages, not of rows.
-		rows, _, err := readList(c, pagedList{name: "cases", path: "api/v2/cases", pageOneRepeats: true}, limitFlag)
+		// Pages start at 1: the API answers 400 for page 0, although its
+		// documentation gives 0 as the default. meta.page.total is a number of
+		// pages, not of rows.
+		rows, _, err := readList(c, pagedList{name: "cases", path: "api/v2/cases", firstPage: 1}, limitFlag)
 		if err != nil {
 			return err
 		}

@@ -29,11 +29,11 @@ func init() {
 	hostsCmd.AddCommand(hostsQueryCmd)
 
 	hostsListCmd.Flags().StringVar(&hostsFilter, "filter", "", "Filter hosts by name (substring match)")
-	hostsListCmd.Flags().BoolVar(&irHostsListAll, "all", false, "Fetch every page (loops start/count pagination until total_matching is reached, capped at 20 pages)")
+	hostsListCmd.Flags().BoolVar(&irHostsListAll, "all", false, "Fetch every page (loops start/count pagination until total_matching is reached, capped at 20 pages), sorted by name")
 
 	hostsQueryCmd.Flags().StringVar(&hostsTag, "tag", "", "Filter by tag (e.g., env:production, cluster_name:my-cluster)")
-	hostsQueryCmd.Flags().StringArrayVar(&hostsGroupBy, "group-by", nil, "Count hosts by field(s): comma list, repeatable (e.g., instance_type or \"os,instance_type\")")
-	hostsQueryCmd.Flags().StringVar(&hostsSortBy, "sort", "", "Sort by name, aws_id, aws_name, up, apps, cpu, iowait or load; a leading - reverses the order (e.g., -cpu). No effect with --group-by")
+	hostsQueryCmd.Flags().StringArrayVar(&hostsGroupBy, "group-by", nil, "Count hosts by field(s): comma list, repeatable (e.g., instance-type or \"os,instance-type\")")
+	hostsQueryCmd.Flags().StringVar(&hostsSortBy, "sort", "", "Sort by name, aws_id, aws_name, up, apps, cpu, iowait or load; a leading - reverses the order (e.g., -cpu). Default name. No effect with --group-by")
 }
 
 var hostsCmd = &cobra.Command{
@@ -86,10 +86,17 @@ var hostsListCmd = &cobra.Command{
 	},
 }
 
-// readHosts reads every host that matches params, up to 20 pages of 1,000.
+// readHosts reads every host that matches params, up to 20 pages of 1,000, by
+// name unless params has a sort_field.
 func readHosts(c *client.Client, params url.Values, name string) ([]json.RawMessage, error) {
 	const pageSize = 1000 // v1 hosts "count" max, per spec
 	params.Set("include_muted_hosts_data", "true")
+	if !params.Has("sort_field") {
+		// The default order follows the CPU load, which moves between two pages:
+		// a host could be listed twice or not at all.
+		params.Set("sort_field", "name")
+		params.Set("sort_dir", "asc")
+	}
 	items, total, err := paginateOffset(func(offset, size int) ([]json.RawMessage, int, error) {
 		params.Set("start", strconv.Itoa(offset))
 		params.Set("count", strconv.Itoa(size))
@@ -151,9 +158,9 @@ var hostsQueryCmd = &cobra.Command{
 
 Examples:
   ddx hosts query --tag "env:production"
-  ddx hosts query --tag "cluster_name:my-cluster" --group-by instance_type
+  ddx hosts query --tag "cluster_name:my-cluster" --group-by instance-type
   ddx hosts query --tag "env:production" --group-by os
-  ddx hosts query --group-by "os,instance_type"   # keys are "<os>,<instance_type>"`,
+  ddx hosts query --group-by "os,instance-type"   # keys are "<os>,<instance-type>"`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		groupBy, err := splitGroupBy(hostsGroupBy)
 		if err != nil {
@@ -167,10 +174,10 @@ Examples:
 			return err
 		}
 		if len(groupBy) > 0 {
-			// The default order follows the CPU load, which moves between two
-			// pages: a host could be counted twice or not at all.
-			params.Set("sort_field", "name")
-			params.Set("sort_dir", "asc")
+			// The order does not change the counts, but one that moves between two
+			// pages does: ignore --sort.
+			params.Del("sort_field")
+			params.Del("sort_dir")
 		}
 		c, err := getClient(cmd)
 		if err != nil {
