@@ -53,9 +53,7 @@ func TestLimitZeroAsksForAFullPage(t *testing.T) {
 	for _, line := range []string{
 		"logs search --query a", "rum events", "rum sessions", "traces search --query a", "traces list",
 		"events search --query a", "events list", "audit-logs search", "security signals", "profile list --service a",
-		"cicd pipelines", "notebooks list", "notebooks search", "monitors search", "teams list",
-		"scorecards list", "scorecards rules", "metrics tag-rules list", "users list", "cases list",
-		"service-catalog list", "on-call teams",
+		"cicd pipelines", "notebooks list", "notebooks search", "metrics tag-rules list",
 	} {
 		t.Run(line, func(t *testing.T) {
 			var sent []string
@@ -94,6 +92,28 @@ func TestLimitZeroReadsEveryPage(t *testing.T) {
 		var got []any
 		if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != c.size+3 {
 			t.Errorf("%s: %d rows, %v; want %d", line, len(got), err, c.size+3)
+		}
+	}
+}
+
+// --all is not cut by the default --limit, only by one that was typed.
+func TestAllPrintsEveryRow(t *testing.T) {
+	for line, body := range map[string]string{
+		"hosts list --all":     `{"host_list":` + numbered(80, `{"id":"h%d"}`) + `,"total_matching":80}`,
+		"incidents list --all": `{"data":{"attributes":{"incidents":` + numbered(80, `{"data":{"id":"i%d","attributes":{}}}`) + `,"total":80}}}`,
+	} {
+		for limit, want := range map[string]int{"": 80, "7": 7} {
+			args := strings.Fields(line)
+			if limit != "" {
+				args = append(args, "--limit", limit)
+			}
+			stdout, err := runCLIStdout(t, &captureTransport{body: body}, args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(jsonRows(t, stdout)); got != want {
+				t.Errorf("%v: %d rows, want %d", args, got, want)
+			}
 		}
 	}
 }

@@ -77,8 +77,11 @@ func init() {
 	incidentsListCmd.Flags().BoolVar(&irIncidentsListAll, "all", false, "Fetch every result page (loops page[offset]/page[size] search pagination, capped at 20 pages) instead of just the first page")
 
 	incidentsGetCmd.Flags().BoolVar(&incidentTimeline, "timeline", false, "Include timeline with comments and status changes")
-	incidentsGetCmd.Flags().StringVar(&incidentTimelineFrom, "timeline-from", "", "Filter timeline entries after this time")
-	incidentsGetCmd.Flags().StringVar(&incidentTimelineTo, "timeline-to", "", "Filter timeline entries before this time")
+	incidentsGetCmd.Flags().StringVar(&incidentTimelineFrom, "timeline-from", "", "Not supported")
+	incidentsGetCmd.Flags().StringVar(&incidentTimelineTo, "timeline-to", "", "Not supported")
+	for _, name := range []string{"timeline-from", "timeline-to"} {
+		removedFlag(incidentsGetCmd, name, "the incident API has no time filter for the timeline", "drop the flag and filter the entries in the output")
+	}
 
 	incidentsFacetsCmd.Flags().StringVar(&incidentsQuery, "query", "state:active", "Search query for facet aggregation")
 
@@ -144,7 +147,7 @@ Examples:
 			if total > len(items) {
 				fmt.Fprintf(os.Stderr, "incidents.list: INCOMPLETE: read %d of %d\n", len(items), total)
 			}
-			return printData("incidents.list", irFlattenIncidentItems(items))
+			return printEveryRow("incidents.list", irFlattenIncidentItems(items))
 		}
 
 		params := url.Values{}

@@ -59,3 +59,19 @@ func aliasFlag(cmd *cobra.Command, alias, name string) {
 		return pflag.NormalizedName(n)
 	})
 }
+
+// removedFlag keeps a flag that never had an effect out of --help and makes
+// using it a validation error (exit 3) with a hint, instead of ignoring it.
+func removedFlag(cmd *cobra.Command, name, why, hint string) {
+	mustHideFlag(cmd, name)
+	next := cmd.PreRunE
+	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed(name) {
+			return validationError("--"+name+" is not supported: "+why, hint)
+		}
+		if next != nil {
+			return next(cmd, args)
+		}
+		return nil
+	}
+}

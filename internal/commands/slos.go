@@ -29,11 +29,15 @@ var slosListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v1/slo", nil)
+		// Every SLO: the API returns 1,000 per call.
+		rows, _, err := readList(c, pagedList{
+			name: "slos", path: "api/v1/slo",
+			pageParam: "offset", sizeParam: "limit", byOffset: true, maxSize: 1000, totalPath: "metadata.page.total_filtered_count",
+		}, 0)
 		if err != nil {
 			return err
 		}
-		return printData("", extractData(data))
+		return printData("", joinRows(rows))
 	},
 }
 

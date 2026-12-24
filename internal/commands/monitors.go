@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -14,7 +13,7 @@ import (
 	"github.com/nicolasacchi/ddx/internal/client"
 )
 
-// monitorsPageSize is the page size used when --limit 0 asks for every monitor.
+// monitorsPageSize is the largest page of the monitor list.
 const monitorsPageSize = 1000
 
 // monitorStates are the overall_state values a monitor can report, keyed by
@@ -44,34 +43,15 @@ func parseMonitorStatus(v string) (string, error) {
 	return n, nil
 }
 
-// listMonitors fetches monitors. With limit > 0 it asks for one page of that
-// size; with limit 0 it pages until the API returns a short page.
-func listMonitors(ctx context.Context, c *client.Client, params url.Values, limit int) (json.RawMessage, error) {
-	if limit > 0 {
-		params.Set("page_size", strconv.Itoa(limit))
-		return c.Get(ctx, "api/v1/monitor", params)
-	}
-	params.Set("page_size", strconv.Itoa(monitorsPageSize))
-	var all []json.RawMessage
-	for page := 0; ; page++ {
-		params.Set("page", strconv.Itoa(page))
-		data, err := c.Get(ctx, "api/v1/monitor", params)
-		if err != nil {
-			return nil, err
-		}
-		var items []json.RawMessage
-		if err := json.Unmarshal(data, &items); err != nil {
-			return data, nil
-		}
-		all = append(all, items...)
-		if len(items) < monitorsPageSize {
-			break
-		}
-	}
-	if all == nil {
-		all = []json.RawMessage{}
-	}
-	return json.Marshal(all)
+// listMonitors fetches monitors page by page until it has limit of them (0 =
+// all). Without a page number the API returns every monitor.
+func listMonitors(c *client.Client, params url.Values, limit int) ([]json.RawMessage, error) {
+	rows, _, err := readList(c, pagedList{
+		name: "monitors", path: "api/v1/monitor", params: params,
+		pageParam: "page", sizeParam: "page_size", maxSize: monitorsPageSize,
+		rows: rowsOf,
+	}, limit)
+	return rows, err
 }
 
 var (
@@ -123,17 +103,28 @@ var monitorsListCmd = &cobra.Command{
 			params.Set("monitor_tags", monitorsTags)
 		}
 
-		data, err := listMonitors(context.Background(), c, params, limitFlag)
+		if status == "" {
+			rows, err := listMonitors(c, params, limitFlag)
+			if err != nil {
+				return err
+			}
+			return printData("monitors.list", joinRows(rows))
+		}
+
+		// The API has no status filter: --limit applies to the matches, not to
+		// the monitors read.
+		rows, err := listMonitors(c, params, 0)
 		if err != nil {
 			return err
 		}
-
-		// Filter by status client-side if requested
-		if status != "" {
-			data = filterByState(data, status)
+		if rows, err = rowsOf(filterByState(joinRows(rows), status)); err != nil {
+			return err
 		}
-
-		return printData("monitors.list", data)
+		if limitFlag > 0 && len(rows) > limitFlag {
+			noteListCut("monitors", limitFlag, len(rows))
+			rows = rows[:limitFlag]
+		}
+		return printData("monitors.list", joinRows(rows))
 	},
 }
 
@@ -177,22 +168,15 @@ Examples:
 		if monitorsSort != "" {
 			params.Set("sort", monitorsSort)
 		}
-		params.Set("per_page", strconv.Itoa(pageLimit()))
-
-		data, err := c.Get(context.Background(), "api/v1/monitor/search", params)
+		rows, _, err := readList(c, pagedList{
+			name: "monitors search", path: "api/v1/monitor/search", params: params,
+			pageParam: "page", sizeParam: "per_page", totalPath: "metadata.total_count",
+			rows: func(raw json.RawMessage) ([]json.RawMessage, error) { return rowsAt(raw, "monitors") },
+		}, limitFlag)
 		if err != nil {
 			return err
 		}
-
-		// Extract monitors array from search response
-		var resp struct {
-			Monitors json.RawMessage `json:"monitors"`
-		}
-		if json.Unmarshal(data, &resp) == nil && resp.Monitors != nil {
-			data = resp.Monitors
-		}
-
-		return printData("monitors.search", data)
+		return printData("monitors.search", joinRows(rows))
 	},
 }
 

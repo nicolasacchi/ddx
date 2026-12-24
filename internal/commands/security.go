@@ -29,11 +29,13 @@ var securityRulesCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v2/security_monitoring/rules", nil)
+		rows, _, err := readList(c, pagedList{
+			name: "security rules", path: "api/v2/security_monitoring/rules", totalPath: "meta.page.total_filtered_count",
+		}, limitFlag)
 		if err != nil {
 			return err
 		}
-		return printData("", extractData(data))
+		return printData("", joinRows(rows))
 	},
 }
 

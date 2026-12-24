@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"strconv"
 
 	"github.com/nicolasacchi/ddx/internal/client"
 	"github.com/spf13/cobra"
@@ -55,7 +54,6 @@ Examples:
 		}
 
 		params := url.Values{}
-		params.Set("page[size]", strconv.Itoa(pageLimit()))
 		if driftTeamsQuery != "" {
 			params.Set("filter[keyword]", driftTeamsQuery)
 		}
@@ -63,12 +61,17 @@ Examples:
 			params.Set("filter[me]", "true")
 		}
 
-		data, err := c.Get(context.Background(), "api/v2/team", params)
+		rows, _, err := readList(c, teamsPage("teams", params), limitFlag)
 		if err != nil {
 			return err
 		}
-		return printData("teams.list", flattenV2Items(extractData(data)))
+		return printData("teams.list", flattenV2Items(joinRows(rows)))
 	},
+}
+
+// teamsPage is the list of teams matching params.
+func teamsPage(name string, params url.Values) pagedList {
+	return pagedList{name: name, path: "api/v2/team", params: params, totalPath: "meta.pagination.total"}
 }
 
 var teamsGetCmd = &cobra.Command{
@@ -110,9 +113,13 @@ Examples:
 		result := driftFlattenSingleV2Item(extractData(data))
 
 		if driftTeamsIncludeMemberships {
-			memberships, err := c.Get(context.Background(), "api/v2/team/"+url.PathEscape(teamID)+"/memberships", nil)
+			members, _, err := readList(c, pagedList{
+				name:      "team memberships",
+				path:      "api/v2/team/" + url.PathEscape(teamID) + "/memberships",
+				totalPath: "meta.pagination.total",
+			}, 0)
 			if err == nil {
-				result = driftMergeTeamMemberships(result, memberships)
+				result = driftMergeTeamMemberships(result, joinRows(members))
 			}
 			// Non-fatal: a memberships fetch failure (e.g. missing scope)
 			// still leaves the team itself printed.
@@ -129,14 +136,12 @@ Examples:
 func driftResolveTeamHandle(c *client.Client, handle string) (string, error) {
 	params := url.Values{}
 	params.Set("filter[keyword]", handle)
-	params.Set("page[size]", "100")
-
-	data, err := c.Get(context.Background(), "api/v2/team", params)
+	rows, _, err := readList(c, teamsPage("teams", params), 0)
 	if err != nil {
 		return "", err
 	}
 
-	id, ok := driftFindTeamIDByHandle(extractData(data), handle)
+	id, ok := driftFindTeamIDByHandle(joinRows(rows), handle)
 	if !ok {
 		return "", fmt.Errorf("no team found with handle %q", handle)
 	}

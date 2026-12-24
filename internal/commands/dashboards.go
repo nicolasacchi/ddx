@@ -3,8 +3,12 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
+	"slices"
+	"strings"
 
+	"github.com/nicolasacchi/ddx/internal/client"
 	"github.com/spf13/cobra"
 )
 
@@ -21,8 +25,9 @@ func init() {
 	dashboardsCmd.AddCommand(dashboardsSearchCmd)
 
 	dashboardsSearchCmd.Flags().StringVar(&dashboardsQuery, "query", "", "Search query (title, metric, widget type, author, team)")
-	dashboardsSearchCmd.Flags().StringVar(&dashboardsSort, "sort", "", "Sort field (title, -popularity, created_at, -modified_at)")
-	dashboardsSearchCmd.Flags().BoolVar(&dashboardsIncVars, "include-vars", false, "Include template variable info")
+	dashboardsSearchCmd.Flags().StringVar(&dashboardsSort, "sort", "", "Sort by title, created_at or modified_at; a leading - reverses the order (e.g. -modified_at)")
+	dashboardsSearchCmd.Flags().BoolVar(&dashboardsIncVars, "include-vars", false, "Not supported")
+	removedFlag(dashboardsSearchCmd, "include-vars", "the dashboard list has no template variables", "read them with \"ddx dashboards get <id> --jq template_variables\"")
 }
 
 var dashboardsCmd = &cobra.Command{
@@ -39,20 +44,11 @@ var dashboardsListCmd = &cobra.Command{
 			return err
 		}
 
-		data, err := c.Get(context.Background(), "api/v1/dashboard", nil)
+		rows, err := readDashboards(c)
 		if err != nil {
 			return err
 		}
-
-		// Extract dashboards array
-		var resp struct {
-			Dashboards json.RawMessage `json:"dashboards"`
-		}
-		if json.Unmarshal(data, &resp) == nil && resp.Dashboards != nil {
-			data = resp.Dashboards
-		}
-
-		return printData("dashboards.list", data)
+		return printData("dashboards.list", joinRows(rows))
 	},
 }
 
@@ -81,31 +77,66 @@ var dashboardsSearchCmd = &cobra.Command{
 Examples:
   ddx dashboards search --query "backend"
   ddx dashboards search --query "cpu"
-  ddx dashboards search --query "checkout"`,
+  ddx dashboards search --query "checkout" --sort -modified_at`,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := checkDashboardSort(dashboardsSort); err != nil {
+			return err
+		}
 		c, err := getClient(cmd)
 		if err != nil {
 			return err
 		}
 
-		data, err := c.Get(context.Background(), "api/v1/dashboard", nil)
+		rows, err := readDashboards(c)
 		if err != nil {
 			return err
 		}
-
-		var resp struct {
-			Dashboards json.RawMessage `json:"dashboards"`
-		}
-		if json.Unmarshal(data, &resp) == nil && resp.Dashboards != nil {
-			data = resp.Dashboards
-		}
-
+		data := joinRows(rows)
 		if dashboardsQuery != "" {
 			data = filterDashboards(data, dashboardsQuery)
 		}
-
-		return printData("dashboards.search", data)
+		return printData("dashboards.search", sortDashboards(data, dashboardsSort))
 	},
+}
+
+// readDashboards reads every dashboard: the API returns 100 per call.
+func readDashboards(c *client.Client) ([]json.RawMessage, error) {
+	rows, _, err := readList(c, pagedList{
+		name: "dashboards", path: "api/v1/dashboard", pageParam: "start", sizeParam: "count", byOffset: true,
+		rows: func(raw json.RawMessage) ([]json.RawMessage, error) { return rowsAt(raw, "dashboards") },
+	}, 0)
+	return rows, err
+}
+
+// checkDashboardSort refuses a --sort that the fields of the list cannot give.
+func checkDashboardSort(sort string) error {
+	switch strings.TrimPrefix(sort, "-") {
+	case "", "title", "created_at", "modified_at":
+		return nil
+	}
+	return validationError(fmt.Sprintf("invalid --sort %q", sort), "use title, created_at or modified_at, with a leading - for descending order")
+}
+
+// sortDashboards orders a dashboard array by a field, descending with a
+// leading "-". The dates are ISO 8601 in UTC, so they sort as text.
+func sortDashboards(data json.RawMessage, sort string) json.RawMessage {
+	field, desc := strings.CutPrefix(sort, "-")
+	var items []map[string]any
+	if field == "" || json.Unmarshal(data, &items) != nil {
+		return data
+	}
+	key := func(item map[string]any) string {
+		s, _ := item[field].(string)
+		return strings.ToLower(s)
+	}
+	slices.SortStableFunc(items, func(a, b map[string]any) int {
+		if desc {
+			a, b = b, a
+		}
+		return strings.Compare(key(a), key(b))
+	})
+	out, _ := json.Marshal(items)
+	return out
 }
 
 func filterDashboards(data json.RawMessage, query string) json.RawMessage {

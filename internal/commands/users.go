@@ -3,7 +3,7 @@ package commands
 import (
 	"context"
 	"net/url"
-	"strconv"
+	"os"
 
 	"github.com/spf13/cobra"
 )
@@ -27,13 +27,14 @@ var usersListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		// Without a size the API returns 10 rows.
-		params := url.Values{"page[size]": {strconv.Itoa(pageLimit())}}
-		data, err := c.Get(context.Background(), "api/v2/users", params)
+		rows, total, err := readList(c, pagedList{name: "users", path: "api/v2/users", totalPath: "meta.page.total_filtered_count"}, limitFlag)
 		if err != nil {
 			return err
 		}
-		return printData("", extractWithMeta(data, "users"))
+		if total > 0 && !quietFlag {
+			emitf(os.Stderr, "users: %d total results\n", total)
+		}
+		return printData("", joinRows(rows))
 	},
 }
 

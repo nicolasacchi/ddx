@@ -388,19 +388,19 @@ var cardinalityTagRulesListCmd = &cobra.Command{
 		}
 
 		params := url.Values{}
-		params.Set("page[limit]", strconv.Itoa(pageLimit()))
-		if cardinalityRuleListOffset > 0 {
-			params.Set("page[offset]", strconv.Itoa(cardinalityRuleListOffset))
-		}
 		if cardinalityRuleListSearch != "" {
 			params.Set("search", cardinalityRuleListSearch)
 		}
 
-		data, err := c.Get(context.Background(), "api/v2/metrics/tag-indexing-rules", params)
+		// No total in the note: meta.total counts the rows before --offset too.
+		rows, _, err := readList(c, pagedList{
+			name: "tag-rules", path: "api/v2/metrics/tag-indexing-rules", params: params,
+			pageParam: "page[offset]", sizeParam: "page[limit]", byOffset: true, firstPage: max(cardinalityRuleListOffset, 0), maxSize: 1000,
+		}, limitFlag)
 		if err != nil {
 			return err
 		}
-		return printData("metrics.tag-rules.list", flattenV2Items(extractData(data)))
+		return printData("metrics.tag-rules.list", flattenV2Items(joinRows(rows)))
 	},
 }
 

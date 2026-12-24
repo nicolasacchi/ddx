@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 
 	"github.com/spf13/cobra"
@@ -26,11 +27,16 @@ var syntheticsListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v1/synthetics/tests", nil)
+		// Every test: the API returns 100 per call.
+		rows, _, err := readList(c, pagedList{
+			name: "synthetics", path: "api/v1/synthetics/tests", pageParam: "page_number", sizeParam: "page_size",
+			rows: func(raw json.RawMessage) ([]json.RawMessage, error) { return rowsAt(raw, "tests") },
+		}, 0)
 		if err != nil {
 			return err
 		}
-		return printData("", extractData(data))
+		out, _ := json.Marshal(map[string]any{"tests": rows})
+		return printData("", out)
 	},
 }
 

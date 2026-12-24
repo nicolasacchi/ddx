@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"strconv"
 
 	"github.com/spf13/cobra"
 )
@@ -37,7 +36,7 @@ func init() {
 	onCallCmd.AddCommand(onCallPageCmd)
 	onCallCmd.AddCommand(onCallRespondersCmd)
 
-	onCallSchedulesCmd.Flags().StringVar(&onCallTeam, "team", "", "Filter by team")
+	onCallSchedulesCmd.Flags().StringVar(&onCallTeam, "team", "", "Filter by team: handle or UUID")
 
 	onCallPageCmd.Flags().StringVar(&driftOnCallPageTeamID, "team-id", "", "Target team UUID (exactly one of --team-id/--team-handle/--user-id is required)")
 	onCallPageCmd.Flags().StringVar(&driftOnCallPageTeamHandle, "team-handle", "", "Target team handle (exactly one of --team-id/--team-handle/--user-id is required)")
@@ -69,13 +68,11 @@ var onCallTeamsCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		params := url.Values{}
-		params.Set("page[size]", strconv.Itoa(pageLimit()))
-		data, err := c.Get(context.Background(), "api/v2/team", params)
+		rows, _, err := readList(c, teamsPage("on-call teams", nil), limitFlag)
 		if err != nil {
 			return err
 		}
-		return printData("on-call.teams", flattenV2Items(extractData(data)))
+		return printData("on-call.teams", flattenV2Items(joinRows(rows)))
 	},
 }
 
@@ -89,13 +86,21 @@ var onCallSchedulesCmd = &cobra.Command{
 		}
 		params := url.Values{}
 		if onCallTeam != "" {
-			params.Set("filter[team]", onCallTeam)
+			teamID := onCallTeam
+			if !uuidPattern.MatchString(teamID) {
+				if teamID, err = driftResolveTeamHandle(c, onCallTeam); err != nil {
+					return err
+				}
+			}
+			params.Set("filter[query]", "team.id:"+teamID)
 		}
-		data, err := c.Get(context.Background(), "api/v2/on-call/schedules", params)
+		rows, _, err := readList(c, pagedList{
+			name: "on-call schedules", path: "api/v2/on-call/schedules", params: params, totalPath: "meta.page.total",
+		}, limitFlag)
 		if err != nil {
 			return err
 		}
-		return printData("", extractData(data))
+		return printData("", joinRows(rows))
 	},
 }
 

@@ -40,7 +40,7 @@ site = "datadoghq.eu"
 | `--jq` | — | gjson path filter |
 | `--from` | `1h` | Time range start: bare duration = look-back (`1h`, `7d`, `1h30m`), `now-2h`/`now+2h`, RFC3339, zone-less UTC date/date-time (`2026-03-19`, `2026-03-19T09`, `2026-03-19T09:00:00`, `2026-03-19 09:00`), epoch seconds or ms (a bare number is always an epoch: `0` = 1970) |
 | `--to` | `now` | Time range end (same forms) |
-| `--limit` | 50 | Max results. Never send a 0 to the API: most one-page commands use `pageLimit()` (1,000 for 0), `hosts list`, `incidents list` and `monitors list` read every page. The default does not apply to the `usage` and `cost` verbs, whose rows are meant to be summed (see [usage](#usage)), nor to `flags`: all rows are printed |
+| `--limit` | 50 | Max results. Never send a 0 to the API: one-page commands (event searches, notebooks) use `pageLimit()` (1,000 for 0); every other list reads pages with `readList` until the limit, 0 = all, except `hosts list` and `incidents list`: one page (at most 1,000 and 100 rows) for a non-zero limit, every page for 0 or `--all`. The default does not apply to the `usage` and `cost` verbs, whose rows are meant to be summed (see [usage](#usage)), nor to `flags`: all rows are printed |
 | `--verbose` | false | Print request/response to stderr |
 | `--quiet` | false | Suppress informational notes on stderr (result counts, tips, progress, "more results exist", the agent-mode row-cap note). Warnings and notes about an incomplete multi-request result (e.g. `pa list`) still print |
 | `--yes` / `--confirm` | false | Confirm destructive operations (mute/delete/cancel/resolve/submit) |
@@ -81,7 +81,7 @@ ddx logs sql "SELECT service, COUNT(*) FROM logs WHERE status = 'error' GROUP BY
 
 **--group-by on `logs aggregate` / `rum aggregate`** (`internal/commands/groupby.go`): `--limit` applies to each field and the API allows 10,000 groups in total (product of the limits). With several fields, a default limit or 0 is lowered to the largest value that fits (stderr note, hidden by `--quiet`); an explicit limit that is too high exits 3. Every `group_by` entry carries a `sort` with an explicit `type`, because the API defaults to `alphabetical`: `measure` with the `aggregation` and `metric` of `--compute` for `--sort -value` (default) and `value`, `alphabetical` for `name` and `-name`. `logs sql` uses the same helpers (`sqlGroupSort`), and `apm endpoints`/`errors`/`stats` sort by count with `measureSort`. When a field comes back with as many groups as its limit, all of these print `note: more groups may exist: <fields> reached --limit N` on stderr (`noteGroupsAtLimit`; hidden by `--quiet`), because the API does not say whether it left groups out. `hosts query` and `pa` split `--group-by` with the same `splitGroupBy`.
 
-`logs search --extra-fields`, `logs search --patterns` and `logs sql --extra-columns` are hidden and always exit 3: the API has no such parameters.
+`logs search --extra-fields`, `logs search --patterns` and `logs sql --extra-columns` are hidden and always exit 3: the API has no such parameters. `removedFlag` (`emit.go`) does the same for flags that never had an effect (`metrics query --raw`, `services list --detailed`, `dashboards search --include-vars`, `incidents get --timeline-from`/`--timeline-to`); `TestNoFlagIsIgnored` fails when a new flag is never read.
 
 **logs sql**: Parses SQL and translates to aggregate API. The SQL is the argument; the hidden `--query` takes it too (not both). See [SQL Parser](#sql-parser) section.
 
@@ -139,7 +139,7 @@ ddx monitors unmute 12345678
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--tags` | — | Filter by tags |
-| `--status` | — | Client-side filter: `alert`, `warn`, `ok`, `no_data` |
+| `--status` | — | Client-side filter over every monitor: `alert`, `warn`, `ok`, `no_data`; `--limit` applies to the matches |
 
 **monitors search flags:**
 
@@ -160,7 +160,7 @@ ddx metrics query --queries "avg:system.cpu.user{*}" --interval 1h30m --from 24h
 ddx metrics query --queries "sum:system.disk.used{*}" --strict-types --from 1h   # error (not warn) on sum: over a gauge
 ddx metrics list --name-filter "system.cpu"      # case-insensitive substring; * is a wildcard; alias --query; "metrics search" is the same command
 ddx metrics metadata system.cpu.user
-ddx metrics context system.cpu.user --include-tags --include-assets
+ddx metrics context system.cpu.user --include-assets
 ddx metrics submit --metric custom.gauge --value 42 --tags "env:prod"
 ```
 
@@ -174,7 +174,7 @@ ddx metrics submit --metric custom.gauge --value 42 --tags "env:prod"
 | `--metric` | — | Shortcut for a single query: builds `avg:<metric>{*}`. Mutually exclusive with `--queries` |
 | `--formulas` | — | Formula expressions referencing query0, query1, etc. Repeatable, same comma-splitting as `--queries` |
 | `--interval` | — | Time bucket interval: milliseconds (back-compat, e.g. `300000`), a Go duration (`90s`, `1h30m`), or a day/week suffix (`1d`, `2w`) |
-| `--raw` | false | Raw CSV instead of binned stats |
+| `--summary` | false | Per series: `points`, `overall` min/max/avg and `buckets`. A null in the response is an interval without a point: it is left out, never counted as 0; a series without points is left out |
 | `--strict-types` | false | Error instead of warn when a `sum:` query targets a gauge metric (see below) |
 | `--cloud-cost` | false | Query Cloud Cost Management data |
 
@@ -206,7 +206,7 @@ ddx metrics scalar --queries "sum:trace.web.request.hits{*}","sum:trace.web.requ
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--include-tags` | false | Include all tag values |
+| `--include-tags` | true | Include the tag values; `=false` sends `filter[include_tag_values]=false` (tag names only) |
 | `--include-assets` | false | Include related dashboards/monitors/SLOs |
 | `--scope-tags` | — | Pre-filter tags (comma-separated) |
 
@@ -381,10 +381,10 @@ ddx error-tracking issues assign ISSUE_UUID --assignee user@example.com --yes
 ```bash
 ddx dashboards list
 ddx dashboards get DASHBOARD_ID
-ddx dashboards search --query "backend"
+ddx dashboards search --query "backend" --sort -modified_at
 ```
 
-**API**: `GET /api/v1/dashboard`
+**API**: `GET /api/v1/dashboard` (every page: the API returns 100 per call). `--sort` is client-side: `title`, `created_at`, `modified_at`, `-` for descending; anything else exits 3.
 
 ### rum
 
@@ -655,6 +655,8 @@ Cell types: `markdown` (text), `metric` (timeseries graph), `logs` (log stream)
 ddx hosts list
 ddx hosts list --filter "prod"
 ddx hosts list --all
+ddx hosts query --tag "env:production" --group-by instance_type
+ddx hosts query --tag "env:production" --sort -cpu
 ```
 
 **API**: `GET /api/v1/hosts`
@@ -663,6 +665,8 @@ ddx hosts list --all
 |------|---------|-------------|
 | `--filter` | — | Filter hosts by name (substring match) |
 | `--all` | false | Fetch every page (loops `start`/`count` pagination until `total_matching` is reached, capped at 20 pages) |
+
+`hosts query` reads the same pages (`readHosts`), so `--group-by` counts every matching host; if the page budget runs out, an `INCOMPLETE` note says so, also with `--quiet`. With `--group-by` the pages are sorted by name, because the API's default order follows the CPU load. `--sort` takes the API's `sort_field` values (`hostSortFields`); the API silently sorts by cpu for any other, so ddx refuses them.
 
 ### slos
 
@@ -682,7 +686,7 @@ ddx downtimes create --scope "env:prod" --monitor-tags "service:checkout" --mess
 ddx downtimes create --scope "env:staging" --monitor-id 123 --start now --end 2h --yes
 ```
 
-**API**: `GET /api/v1/downtime` (list/get), `DELETE /api/v1/downtime/{id}` (cancel), `POST /api/v2/downtime` (create)
+**API**: `GET /api/v2/downtime` (list/get), `DELETE /api/v2/downtime/{id}` (cancel), `POST /api/v2/downtime` (create)
 
 **downtimes create flags:**
 
@@ -715,7 +719,7 @@ ddx on-call page --team-handle my-team --title "DB replica lag" --urgency high -
 ddx on-call page --user-id <uuid> --title "Manual escalation" --urgency low --dry-run
 ```
 
-**API**: `GET /api/v2/on-call/schedules` (schedules), `GET /api/v2/on-call/schedules/{schedule_id}/responders` (responders), `POST /api/v2/on-call/pages` (page)
+**API**: `GET /api/v2/on-call/schedules` (schedules; `--team` is sent as `filter[query]=team.id:<uuid>`, a handle is looked up first), `GET /api/v2/on-call/schedules/{schedule_id}/responders` (responders), `POST /api/v2/on-call/pages` (page)
 
 **on-call responders flags:**
 
@@ -795,7 +799,7 @@ ddx cases list
 ddx cloud aws
 ```
 
-`cicd pipelines`/`cicd tests` (`GET /api/v2/ci/pipelines/events`, `GET /api/v2/ci/tests/events`) send the global `--from`/`--to` window as `filter[from]`/`filter[to]` and `--limit` as `page[limit]` (`cicdParams`); without them the API silently applies its own defaults (`page[limit]` is 10).
+`cicd pipelines`/`cicd tests` (`GET /api/v2/ci/pipelines/events`, `GET /api/v2/ci/tests/events`) send the global `--from`/`--to` window as `filter[from]`/`filter[to]` and `--limit` as `page[limit]` (`cicdParams`); without them the API silently applies its own defaults (`page[limit]` is 10; the maximum is 1,000, `maxPageOf`). A full page with `meta.page.after` gives the usual "more results exist" note.
 
 ### cost
 
@@ -1003,6 +1007,7 @@ internal/
   commands/hints.go           missingCommands + explainFlagError() — what to run instead of a wrong command or flag
   commands/emit.go            emitf/emitln/emit (user-facing text) + mustRequireFlag (panics on a flag-name typo)
   commands/allrows.go          printAllRows() — uncapped output for rows that get summed (usage, cost)
+  commands/listpages.go        readList() — pages of a list until --limit, with the "more results exist" / INCOMPLETE notes
   commands/paginate.go         paginateOffset() — shared offset-pagination loop (v1 start/count, v2 page[offset]/page[size])
   commands/querysplit.go       splitQueriesTopLevel() — comma-split outside {}/()/quotes, shared by metrics/cost query --queries/--formulas
   commands/feature_flags.go    flags list/get/history — read-only feature flags
@@ -1026,6 +1031,7 @@ internal/
 
 ## Conventions
 
+- **Lists** go through `readList` with a `pagedList`: path, paging parameters, largest documented page, where the total is. It asks for one row over `--limit`, so the note on stderr is exact. Page sizes come from the public API reference: 100 for most v2 lists (teams, memberships, users, cases, service definitions, scorecards, security rules, on-call schedules, investigations), 500 for network devices, 1,000 for monitors, SLOs and tag rules. An endpoint not documented to page is safe too: a page that repeats the previous one ends the list. A list that ends before the total the API reports prints an `INCOMPLETE` note, also with `--quiet`.
 - **Wrong calls** (`internal/commands/hints.go`): a command name ddx does not have goes in `missingCommands` with one sentence on what to use; a spelling that can only mean one thing becomes a cobra alias or a hidden flag. `explainFlagError` keeps the text of the original error and appends the hint after `; `, so stdout JSON and stderr both carry it and the exit code stays 1.
 - **URL path segments** built from arguments or flags (IDs, metric names, hostnames, app IDs) go through `url.PathEscape` — an ID can never change the endpoint or add a query string (`TestPathSegmentsAreEscaped`).
 - **User-facing text** to `cmd.OutOrStdout()`/`cmd.ErrOrStderr()` uses `emitf`/`emitln`/`emit`, not bare `fmt.Fprintf` (errcheck); data goes through `printData`.

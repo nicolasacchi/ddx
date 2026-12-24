@@ -134,6 +134,15 @@ func printData(command string, data []byte) error {
 	return output.PrintData(command, data, isJSONMode(), jqFlag)
 }
 
+// printEveryRow is printData for --all: the default --limit does not cut the
+// rows, an explicit one does.
+func printEveryRow(command string, data []byte) error {
+	if explicitLimit() > 0 {
+		return printData(command, data)
+	}
+	return output.PrintData(command, data, isJSONMode(), jqFlag)
+}
+
 // capAgentRows applies the agent-mode row cap, except when the caller passed
 // an explicit --limit 0, which means "all rows". --quiet hides its stderr note;
 // the rows are capped all the same.

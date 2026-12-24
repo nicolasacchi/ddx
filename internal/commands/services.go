@@ -29,7 +29,8 @@ func init() {
 	servicesCmd.AddCommand(servicesTeamCmd)
 
 	servicesListCmd.Flags().StringVar(&servicesQuery, "query", "", "Filter by name or team (e.g., name:web* AND team:backend)")
-	servicesListCmd.Flags().BoolVar(&servicesDetailed, "detailed", false, "Include external resource links")
+	servicesListCmd.Flags().BoolVar(&servicesDetailed, "detailed", false, "Not supported")
+	removedFlag(servicesListCmd, "detailed", "the output is the complete definition of each service", "drop the flag; the links are under attributes.schema")
 
 	servicesDepsCmd.Flags().StringVar(&depsDirection, "direction", "downstream", "Dependency direction: upstream or downstream")
 	servicesDepsCmd.Flags().BoolVar(&depsMermaid, "mermaid", false, "Output as Mermaid diagram")

@@ -110,7 +110,7 @@ Switch projects: `ddx --project staging monitors list`
 | `--jq` | | | gjson path filter |
 | `--from` | | `1h` | Time range start: look-back (`1h`, `7d`, `1h30m`), `now-2h`, RFC3339, UTC date (`2026-03-19`, `2026-03-19T09`, `2026-03-19 09:00`) or epoch seconds/ms |
 | `--to` | | `now` | Time range end (same forms, plus `now+1h`); must be after `--from` |
-| `--limit` | | 50 | Max results. With 0, `monitors list`, `hosts list` and `incidents list` read every page; most commands that read one page ask for 1,000 rows (the event searches accept up to 5,000). `usage`, `cost` and `flags` print every row unless you pass it |
+| `--limit` | | 50 | Max results. Lists of things (monitors, hosts, incidents, teams, users, cases, services, ...) read as many pages as needed and say on stderr when the limit cut them; 0 = all. Only a non-zero limit on `hosts list` and `incidents list` reads one page (at most 1,000 and 100 rows): use 0 or `--all` for more. The event searches read one page: up to 5,000 rows, 1,000 for `cicd` and with 0. `usage`, `cost` and `flags` print every row unless you pass it |
 | `--verbose` | `-v` | false | Print request/response to stderr |
 | `--quiet` | `-q` | false | Suppress informational notes on stderr (counts, tips, "more results exist", the agent-mode row-cap note). Warnings and notes about an incomplete multi-request result still print |
 | `--dry-run` | | false | No command sends a state-changing request; the mutation is printed and ddx exits 0 (reads still run) |
@@ -170,7 +170,7 @@ ddx logs sql "SELECT @http.status_code, AVG(@duration) FROM logs GROUP BY @http.
 
 **Order.** Groups come highest `--compute` value first, so `--limit 10` is the top 10. `--sort value` gives the lowest first, `--sort name` / `-name` sort by name (versions up to v0.3.4 always kept the last names in alphabetical order, whatever their value). With several fields each level is ranked on its own: the top values of the first field and, inside each of them, the top values of the second. When sorting by value the API returns no `meta.page.after` cursor, so a result with as many groups as the limit may be partial: a stderr note says so (not with `-q`), raise `--limit` to check. The same holds for `logs sql` (`LIMIT`) and for `apm endpoints` (most requests first) and `apm errors` and `stats` (most spans first).
 
-`logs search --extra-fields`, `logs search --patterns` and `logs sql --extra-columns` were removed: the API has no such parameters (it answered HTTP 400), and passing them now exits 3 with a hint. Each log already carries its custom attributes under `attributes.attributes`.
+`logs search --extra-fields`, `logs search --patterns` and `logs sql --extra-columns` were removed: the API has no such parameters (it answered HTTP 400), and passing them now exits 3 with a hint. The same goes for flags that never had an effect: `metrics query --raw`, `services list --detailed`, `dashboards search --include-vars`, `incidents get --timeline-from` / `--timeline-to`. Each log already carries its custom attributes under `attributes.attributes`.
 
 The `sql` command parses SQL and translates it to the Datadog aggregate API. Supports `COUNT`, `AVG`, `SUM`, `MIN`, `MAX` (several per query), `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`, `IN`, `DATE_TRUNC`. Not supported: `JOIN`, `UNION`, subqueries, CTEs, window functions. Groups come highest first by the first aggregate; `ORDER BY` takes one key: an aggregate, a `GROUP BY` field, or the alias or position of a `SELECT` column, `DESC` unless `ASC` is given. `LIMIT` applies to each `GROUP BY` field (10 when omitted). A query with a part that is not understood (`NULLS LAST`, an expression as the key, a table alias, `OFFSET`) exits 3 and is not sent, as does any other SQL parse error.
 
@@ -211,7 +211,8 @@ ddx metrics query --queries "sum:system.disk.used{*}" --strict-types       # err
 ddx metrics list --name-filter "system.cpu"                                 # names containing the text, ignoring case
 ddx metrics list --name-filter "system.*.idle" --limit 0                   # * is a wildcard; --limit 0 = all
 ddx metrics metadata system.cpu.user
-ddx metrics context system.cpu.user --include-tags --include-assets
+ddx metrics query --queries "avg:system.cpu.user{*}" --summary               # min/max/avg and the points; intervals without data are left out
+ddx metrics context system.cpu.user --include-assets                       # --include-tags=false: tag names without values
 ddx metrics submit --metric custom.gauge --value 42 --tags "env:prod"
 
 # Scalar queries — one aggregated number per group (Query Value/Table/Toplist widgets)
@@ -239,7 +240,7 @@ When a query comes back empty, `metrics query` looks up the metric and says on s
 
 ```bash
 ddx incidents list                                           # Active incidents (first page)
-ddx incidents list --all                                     # Every page (page[offset]/page[size], capped 20 pages)
+ddx incidents list --all                                     # Every page (page[offset]/page[size], capped 20 pages); an explicit --limit still cuts
 ddx incidents list --query "state:active severity:SEV-1"     # Filtered
 ddx incidents get INCIDENT_ID --timeline                     # With timeline
 ddx incidents facets --query "state:active"                  # Faceted counts
@@ -268,7 +269,7 @@ ddx error-tracking issues assign ISSUE_UUID --assignee user@example.com --yes
 ```bash
 ddx dashboards list
 ddx dashboards get DASHBOARD_ID
-ddx dashboards search --query "backend"
+ddx dashboards search --query "backend" --sort -modified_at   # title, created_at, modified_at; - = descending
 ```
 
 ### `rum` — Real User Monitoring
@@ -441,6 +442,8 @@ ddx notebooks delete 12345
 ddx hosts list
 ddx hosts list --filter "prod"
 ddx hosts list --all                    # loop start/count pagination until total_matching is reached (capped 20 pages)
+ddx hosts query --tag "env:production" --group-by instance_type   # counts over every matching host
+ddx hosts query --tag "env:production" --sort -cpu                 # name, aws_id, aws_name, up, apps, cpu, iowait, load
 ```
 
 ### `slos` — Service Level Objectives
@@ -473,7 +476,7 @@ ddx synthetics get TEST_ID
 ### `on-call` — On-Call Management
 
 ```bash
-ddx on-call schedules --team backend
+ddx on-call schedules --team backend                                  # team handle or UUID
 ddx on-call responders --schedule SCHEDULE_UUID                       # previous/current/next responders
 ddx on-call page --team-handle my-team --title "DB replica lag" --urgency high --yes
 ```
