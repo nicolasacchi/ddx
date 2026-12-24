@@ -28,14 +28,14 @@ var syntheticsListCmd = &cobra.Command{
 			return err
 		}
 		// Every test: the API returns 100 per call.
-		rows, _, err := readList(c, pagedList{
-			name: "synthetics", path: "api/v1/synthetics/tests", pageParam: "page_number", sizeParam: "page_size",
+		rows, total, err := readList(c, pagedList{
+			name: "synthetics", path: "api/v1/synthetics/tests", pageParam: "page_number", sizeParam: "page_size", totalPath: "total",
 			rows: func(raw json.RawMessage) ([]json.RawMessage, error) { return rowsAt(raw, "tests") },
 		}, 0)
 		if err != nil {
 			return err
 		}
-		out, _ := json.Marshal(map[string]any{"tests": rows})
+		out, _ := json.Marshal(map[string]any{"tests": rows, "total": max(total, len(rows))})
 		return printData("", out)
 	},
 }

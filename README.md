@@ -441,9 +441,9 @@ ddx notebooks delete 12345
 ```bash
 ddx hosts list
 ddx hosts list --filter "prod"
-ddx hosts list --all                    # loop start/count pagination until total_matching is reached (capped 20 pages)
-ddx hosts query --tag "env:production" --group-by instance_type   # counts over every matching host
-ddx hosts query --tag "env:production" --sort -cpu                 # name, aws_id, aws_name, up, apps, cpu, iowait, load
+ddx hosts list --all                    # loop start/count pagination until total_matching is reached (capped 20 pages); sorted by name
+ddx hosts query --tag "env:production" --group-by instance-type   # counts over every matching host
+ddx hosts query --tag "env:production" --sort -cpu                 # name (default), aws_id, aws_name, up, apps, cpu, iowait, load
 ```
 
 ### `slos` — Service Level Objectives

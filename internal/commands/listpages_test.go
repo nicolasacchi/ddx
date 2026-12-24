@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/tidwall/gjson"
 )
 
 // pagedEndpoint describes how a fake list endpoint pages.
@@ -16,11 +18,11 @@ type pagedEndpoint struct {
 	path       string
 	page, size string // parameters
 	byOffset   bool
-	first      int // number of the first page
-	max        int // rows of the largest page
-	format     string
-	total      bool // the response, hence the note, has the total
-	all        bool // the command reads every page, whatever the limit; printData cuts the rows
+	first      int    // number of the first page
+	max        int    // rows of the largest page
+	format     string // PAGE is the number of rows of the page
+	total      bool   // the response, hence the note, has the total
+	all        bool   // the command reads every page, whatever the limit; printData cuts the rows
 }
 
 const v2Page = `{"data":%s}`
@@ -32,7 +34,6 @@ var pagedEndpoints = []pagedEndpoint{
 	{line: "scorecards list", path: "/api/v2/scorecard/scorecards", page: "page[offset]", byOffset: true, format: v2Page},
 	{line: "scorecards rules", path: "/api/v2/scorecard/rules", page: "page[offset]", byOffset: true, format: v2Page},
 	{line: "service-catalog list", path: "/api/v2/services/definitions", format: v2Page},
-	{line: "cases list", path: "/api/v2/cases", format: v2Page},
 	{line: "cases list", path: "/api/v2/cases", first: 1, format: v2Page},
 	{line: "users list", path: "/api/v2/users", format: `{"data":%s,"meta":{"page":{"total_filtered_count":%d}}}`, total: true},
 	{line: "security rules", path: "/api/v2/security_monitoring/rules", format: `{"data":%s,"meta":{"page":{"total_filtered_count":%d}}}`, total: true},
@@ -42,8 +43,9 @@ var pagedEndpoints = []pagedEndpoint{
 	{line: "metrics tag-rules list", path: "/api/v2/metrics/tag-indexing-rules", page: "page[offset]", size: "page[limit]", byOffset: true, max: 1000, format: v2Page},
 	{line: "monitors list", path: "/api/v1/monitor", page: "page", size: "page_size", max: 1000, format: `%s`},
 	{line: "monitors search", path: "/api/v1/monitor/search", page: "page", size: "per_page", format: `{"monitors":%s,"metadata":{"total_count":%d}}`, total: true},
-	{line: "slos list", path: "/api/v1/slo", page: "offset", size: "limit", byOffset: true, max: 1000, format: v2Page, all: true},
-	{line: "synthetics list", path: "/api/v1/synthetics/tests", page: "page_number", size: "page_size", format: `{"tests":%s}`, all: true},
+	{line: "slos list", path: "/api/v1/slo", page: "offset", size: "limit", byOffset: true, max: 1000, format: `{"data":%s,"metadata":{"page":{"total_count":%d,"total_filtered_count":PAGE}}}`, total: true, all: true},
+	{line: "synthetics list", path: "/api/v1/synthetics/tests", page: "page_number", size: "page_size", format: `{"tests":%s,"total":%d}`, total: true, all: true},
+	{line: "synthetics list", path: "/api/v1/synthetics/tests", page: "page_number", size: "page_size", format: `{"tests":%s,"total":PAGE}`, all: true},
 	{line: "dashboards list", path: "/api/v1/dashboard", page: "start", size: "count", byOffset: true, format: `{"dashboards":%s}`, all: true},
 	{line: "dashboards search", path: "/api/v1/dashboard", page: "start", size: "count", byOffset: true, format: `{"dashboards":%s}`, all: true},
 }
@@ -76,17 +78,21 @@ func (p pagedEndpoint) serve(t *testing.T, n int) *captureTransport {
 		}
 		at, _ = strconv.Atoi(q.Get(page))
 		if !p.byOffset {
-			at = max(at-p.first, 0) * per
+			if at < p.first {
+				return 400, `{"errors":[{"detail":"page number must be > 0"}]}`
+			}
+			at = (at - p.first) * per
 		}
 		rows := []string{}
 		for i := at; i < min(at+per, n); i++ {
 			rows = append(rows, fmt.Sprintf(`{"id":"r%d","attributes":{"n":%d}}`, i, i))
 		}
 		list := "[" + strings.Join(rows, ",") + "]"
+		format := strings.Replace(p.format, "PAGE", strconv.Itoa(len(rows)), 1)
 		if p.total {
-			return 200, fmt.Sprintf(p.format, list, n)
+			return 200, fmt.Sprintf(format, list, n)
 		}
-		return 200, fmt.Sprintf(p.format, list)
+		return 200, fmt.Sprintf(format, list)
 	}}
 }
 
@@ -132,7 +138,7 @@ func TestListsReadEveryPageOrSayTheyAreCut(t *testing.T) {
 			if p.line == "synthetics list" { // prints an object
 				tt.want, tt.cut = tt.rows, false
 			}
-			t.Run(fmt.Sprintf("%s first %d rows %d limit %s", p.line, p.first, tt.rows, tt.limit), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s rows %d limit %s", p.line, tt.rows, tt.limit), func(t *testing.T) {
 				args := strings.Fields(p.line)
 				if tt.limit != "" {
 					args = append(args, "--limit", tt.limit)
@@ -150,10 +156,13 @@ func TestListsReadEveryPageOrSayTheyAreCut(t *testing.T) {
 						t.Fatalf("row %d is %s", i, id)
 					}
 				}
+				if total := gjson.Get(stdout, "total").Int(); p.line == "synthetics list" && total != int64(tt.rows) {
+					t.Errorf("total %d, want %d", total, tt.rows)
+				}
 				if cut := strings.Contains(stderr, note); cut != tt.cut {
 					t.Errorf("note = %v, want %v: %q", cut, tt.cut, stderr)
 				}
-				if want := fmt.Sprintf("showing %d of %d", tt.want, tt.rows); tt.cut && p.total && !strings.Contains(stderr, want) {
+				if want := fmt.Sprintf("showing %d of %d", tt.want, tt.rows); tt.cut && p.total && !p.all && !strings.Contains(stderr, want) {
 					t.Errorf("want %q in %q", want, stderr)
 				}
 			})
