@@ -63,7 +63,7 @@ var cicdPipelinesCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("", extractData(data))
+		return printData("", extractWithMeta(data, "cicd pipelines"))
 	},
 }
 
@@ -83,6 +83,6 @@ var cicdTestsCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return printData("", extractData(data))
+		return printData("", extractWithMeta(data, "cicd tests"))
 	},
 }

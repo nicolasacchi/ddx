@@ -3,7 +3,6 @@ package commands
 import (
 	"context"
 	"net/url"
-	"strconv"
 
 	"github.com/spf13/cobra"
 )
@@ -27,13 +26,11 @@ var scListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		params := url.Values{}
-		params.Set("page[size]", strconv.Itoa(pageLimit()))
-		data, err := c.Get(context.Background(), "api/v2/services/definitions", params)
+		rows, _, err := readList(c, pagedList{name: "service-catalog", path: "api/v2/services/definitions"}, limitFlag)
 		if err != nil {
 			return err
 		}
-		return printData("", extractData(data))
+		return printData("", joinRows(rows))
 	},
 }
 

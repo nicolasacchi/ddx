@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/nicolasacchi/ddx/internal/client"
 	"github.com/spf13/cobra"
 )
 
@@ -31,7 +33,7 @@ func init() {
 
 	hostsQueryCmd.Flags().StringVar(&hostsTag, "tag", "", "Filter by tag (e.g., env:production, cluster_name:my-cluster)")
 	hostsQueryCmd.Flags().StringArrayVar(&hostsGroupBy, "group-by", nil, "Count hosts by field(s): comma list, repeatable (e.g., instance_type or \"os,instance_type\")")
-	hostsQueryCmd.Flags().StringVar(&hostsSortBy, "sort", "", "Sort by field (e.g., name, apps)")
+	hostsQueryCmd.Flags().StringVar(&hostsSortBy, "sort", "", "Sort by name, aws_id, aws_name, up, apps, cpu, iowait or load; a leading - reverses the order (e.g., -cpu). No effect with --group-by")
 }
 
 var hostsCmd = &cobra.Command{
@@ -49,30 +51,15 @@ var hostsListCmd = &cobra.Command{
 		}
 
 		if irHostsListAll || limitFlag == 0 {
-			const pageSize = 1000 // v1 hosts "count" max, per spec
-			fetch := func(offset, size int) ([]json.RawMessage, int, error) {
-				params := url.Values{}
-				if hostsFilter != "" {
-					params.Set("filter", hostsFilter)
-				}
-				params.Set("start", strconv.Itoa(offset))
-				params.Set("count", strconv.Itoa(size))
-				params.Set("include_muted_hosts_data", "true")
-				data, err := c.Get(context.Background(), "api/v1/hosts", params)
-				if err != nil {
-					return nil, 0, err
-				}
-				return irParseHostsPage(data)
+			params := url.Values{}
+			if hostsFilter != "" {
+				params.Set("filter", hostsFilter)
 			}
-			items, total, err := paginateOffset(fetch, pageSize, 20)
+			items, err := readHosts(c, params, "hosts.list")
 			if err != nil {
 				return err
 			}
-			if total > len(items) {
-				fmt.Fprintf(os.Stderr, "hosts.list: INCOMPLETE: read %d of %d\n", len(items), total)
-			}
-			out, _ := json.Marshal(items)
-			return printData("", out)
+			return printEveryRow("", joinRows(items))
 		}
 
 		params := url.Values{}
@@ -97,6 +84,49 @@ var hostsListCmd = &cobra.Command{
 		out, _ := json.Marshal(hostList)
 		return printData("", out)
 	},
+}
+
+// readHosts reads every host that matches params, up to 20 pages of 1,000.
+func readHosts(c *client.Client, params url.Values, name string) ([]json.RawMessage, error) {
+	const pageSize = 1000 // v1 hosts "count" max, per spec
+	params.Set("include_muted_hosts_data", "true")
+	items, total, err := paginateOffset(func(offset, size int) ([]json.RawMessage, int, error) {
+		params.Set("start", strconv.Itoa(offset))
+		params.Set("count", strconv.Itoa(size))
+		data, err := c.Get(context.Background(), "api/v1/hosts", params)
+		if err != nil {
+			return nil, 0, err
+		}
+		return irParseHostsPage(data)
+	}, pageSize, 20)
+	if err != nil {
+		return nil, err
+	}
+	if total > len(items) {
+		emitf(os.Stderr, "%s: INCOMPLETE: read %d of %d\n", name, len(items), total)
+	}
+	return items, nil
+}
+
+// hostSortFields are the sort_field values of the hosts API. It silently sorts
+// by cpu for any other.
+var hostSortFields = []string{"name", "aws_id", "aws_name", "up", "apps", "cpu", "iowait", "load"}
+
+// setHostSort adds a --sort such as "name" or "-cpu" to the request.
+func setHostSort(params url.Values, sort string) error {
+	if sort == "" {
+		return nil
+	}
+	field, desc := strings.CutPrefix(sort, "-")
+	if !slices.Contains(hostSortFields, field) {
+		return validationError(fmt.Sprintf("invalid --sort %q", sort), "use one of: "+strings.Join(hostSortFields, ", ")+", with a leading - for descending order")
+	}
+	params.Set("sort_field", field)
+	params.Set("sort_dir", "asc")
+	if desc {
+		params.Set("sort_dir", "desc")
+	}
+	return nil
 }
 
 // irParseHostsPage parses one page of a GET /api/v1/hosts response into the
@@ -129,51 +159,52 @@ Examples:
 		if err != nil {
 			return err
 		}
+		params := url.Values{}
+		if hostsTag != "" {
+			params.Set("filter", hostsTag)
+		}
+		if err := setHostSort(params, hostsSortBy); err != nil {
+			return err
+		}
+		if len(groupBy) > 0 {
+			// The default order follows the CPU load, which moves between two
+			// pages: a host could be counted twice or not at all.
+			params.Set("sort_field", "name")
+			params.Set("sort_dir", "asc")
+		}
 		c, err := getClient(cmd)
 		if err != nil {
 			return err
 		}
 
-		params := url.Values{}
-		if hostsTag != "" {
-			params.Set("filter", hostsTag)
-		}
-		params.Set("count", "1000") // fetch all for grouping
-		params.Set("include_muted_hosts_data", "true")
-
-		data, err := c.Get(context.Background(), "api/v1/hosts", params)
+		items, err := readHosts(c, params, "hosts.query")
 		if err != nil {
 			return err
 		}
-
-		var resp struct {
-			HostList []map[string]any `json:"host_list"`
-			Total    int              `json:"total_matching"`
-		}
-		if err := json.Unmarshal(data, &resp); err != nil {
-			return printData("", data)
+		hosts := []map[string]any{}
+		if err := json.Unmarshal(joinRows(items), &hosts); err != nil {
+			return fmt.Errorf("parse hosts response: %w", err)
 		}
 
 		// Filter by tag if the API filter wasn't precise enough
 		if hostsTag != "" && strings.Contains(hostsTag, ":") {
-			filtered := filterHostsByTag(resp.HostList, hostsTag)
-			resp.HostList = filtered
+			hosts = filterHostsByTag(hosts, hostsTag)
 		}
 
 		// Group by field if requested
 		if len(groupBy) > 0 {
-			groups := groupHostsBy(resp.HostList, groupBy)
+			groups := groupHostsBy(hosts, groupBy)
 			out, _ := json.Marshal(groups)
 			return printData("", out)
 		}
 
-		out, _ := json.Marshal(resp.HostList)
+		out, _ := json.Marshal(hosts)
 		return printData("", out)
 	},
 }
 
 func filterHostsByTag(hosts []map[string]any, tag string) []map[string]any {
-	var result []map[string]any
+	result := []map[string]any{}
 	for _, h := range hosts {
 		if hostHasTag(h, tag) {
 			result = append(result, h)

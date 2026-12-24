@@ -3,7 +3,6 @@ package commands
 import (
 	"context"
 	"net/url"
-	"strconv"
 
 	"github.com/spf13/cobra"
 )
@@ -27,13 +26,13 @@ var casesListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		// Without a size the API returns 10 rows.
-		params := url.Values{"page[size]": {strconv.Itoa(pageLimit())}}
-		data, err := c.Get(context.Background(), "api/v2/cases", params)
+		// The documentation gives 0 as the default page, the official client
+		// starts at 1. meta.page.total is a number of pages, not of rows.
+		rows, _, err := readList(c, pagedList{name: "cases", path: "api/v2/cases", pageOneRepeats: true}, limitFlag)
 		if err != nil {
 			return err
 		}
-		return printData("", extractWithMeta(data, "cases"))
+		return printData("", joinRows(rows))
 	},
 }
 

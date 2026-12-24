@@ -58,11 +58,13 @@ var networkDevicesCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v2/ndm/devices", nil)
+		rows, _, err := readList(c, pagedList{
+			name: "network devices", path: "api/v2/ndm/devices", maxSize: 500, totalPath: "meta.page.total_filtered_count",
+		}, limitFlag)
 		if err != nil {
 			return err
 		}
-		return printData("", extractData(data))
+		return printData("", joinRows(rows))
 	},
 }
 

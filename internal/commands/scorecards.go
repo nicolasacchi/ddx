@@ -1,10 +1,8 @@
 package commands
 
 import (
-	"context"
 	"encoding/json"
 	"net/url"
-	"strconv"
 
 	"github.com/spf13/cobra"
 )
@@ -61,7 +59,6 @@ Examples:
 		}
 
 		params := url.Values{}
-		params.Set("page[size]", strconv.Itoa(pageLimit()))
 		if driftScorecardsID != "" {
 			params.Set("filter[scorecard][id]", driftScorecardsID)
 		}
@@ -72,11 +69,14 @@ Examples:
 			params.Set("filter[scorecard][description]", driftScorecardsDescription)
 		}
 
-		data, err := c.Get(context.Background(), "api/v2/scorecard/scorecards", params)
+		rows, _, err := readList(c, pagedList{
+			name: "scorecards", path: "api/v2/scorecard/scorecards", params: params,
+			pageParam: "page[offset]", byOffset: true,
+		}, limitFlag)
 		if err != nil {
 			return err
 		}
-		return printData("scorecards.list", flattenV2Items(extractData(data)))
+		return printData("scorecards.list", flattenV2Items(joinRows(rows)))
 	},
 }
 
@@ -97,7 +97,6 @@ Examples:
 		}
 
 		params := url.Values{}
-		params.Set("page[size]", strconv.Itoa(pageLimit()))
 		if driftRulesIncludeScorecard {
 			params.Set("include", "scorecard")
 		}
@@ -117,11 +116,18 @@ Examples:
 			params.Set("filter[rule][custom]", "true")
 		}
 
-		data, err := c.Get(context.Background(), "api/v2/scorecard/rules", params)
+		rows, _, err := readList(c, pagedList{
+			name: "scorecard rules", path: "api/v2/scorecard/rules", params: params,
+			pageParam: "page[offset]", byOffset: true,
+			// Each page carries the scorecards of its own rules.
+			rows: func(raw json.RawMessage) ([]json.RawMessage, error) {
+				return rowsOf(driftMergeRuleScorecards(raw))
+			},
+		}, limitFlag)
 		if err != nil {
 			return err
 		}
-		return printData("scorecards.rules", driftMergeRuleScorecards(data))
+		return printData("scorecards.rules", joinRows(rows))
 	},
 }
 

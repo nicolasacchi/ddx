@@ -200,8 +200,12 @@ Examples:
 		// Response shape: {"data":[{"type":"profile","attributes":{...}}]}
 		// Flatten to per-attribute objects (id merged in).
 		extracted := extractData(raw)
-		flat := flattenV2Items(extracted)
-		return printData("", flat)
+		var rows []json.RawMessage
+		if json.Unmarshal(extracted, &rows) == nil && len(rows) >= pageLimit() && !quietFlag {
+			// The response does not say whether others exist.
+			emitf(os.Stderr, "profile list: showing %d, there may be more; raise --limit\n", len(rows))
+		}
+		return printData("", flattenV2Items(extracted))
 	},
 }
 

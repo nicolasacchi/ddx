@@ -49,6 +49,9 @@ func (ct *captureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	if respBody == "" {
 		respBody = `{"data":[]}`
+		if r.URL.Path == "/api/v1/monitor" {
+			respBody = `[]`
+		}
 	}
 	return &http.Response{
 		StatusCode: status,

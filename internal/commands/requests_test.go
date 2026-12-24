@@ -93,13 +93,13 @@ func TestCommandRequests(t *testing.T) {
 		}}},
 
 		// --- monitors ---
-		{"monitors list", []string{"monitors", "list"}, []wantRequest{{method: "GET", path: "/api/v1/monitor", query: []string{"page_size=50"}}}},
+		{"monitors list", []string{"monitors", "list"}, []wantRequest{{method: "GET", path: "/api/v1/monitor", query: []string{"page_size=51", "page=0"}}}},
 		{"monitors list tags and limit", []string{"monitors", "list", "--tags", "env:production", "--limit", "7"}, []wantRequest{{
-			method: "GET", path: "/api/v1/monitor", query: []string{"monitor_tags=env:production", "page_size=7"},
+			method: "GET", path: "/api/v1/monitor", query: []string{"monitor_tags=env:production", "page_size=8"},
 		}}},
 		{"monitors get", []string{"monitors", "get", "123"}, []wantRequest{{method: "GET", path: "/api/v1/monitor/123"}}},
 		{"monitors search", []string{"monitors", "search", "--query", "status:alert", "--sort", "title", "--limit", "9"}, []wantRequest{{
-			method: "GET", path: "/api/v1/monitor/search", query: []string{"query=status:alert", "sort=title", "per_page=9"},
+			method: "GET", path: "/api/v1/monitor/search", query: []string{"query=status:alert", "sort=title", "per_page=10"},
 		}}},
 		{"monitors mute", []string{"monitors", "mute", "123", "--yes"}, []wantRequest{{method: "POST", path: "/api/v1/monitor/123/mute"}}},
 		{"monitors unmute", []string{"monitors", "unmute", "123"}, []wantRequest{{method: "POST", path: "/api/v1/monitor/123/unmute"}}},
@@ -175,7 +175,7 @@ func TestCommandRequests(t *testing.T) {
 		}}},
 
 		// --- services / service-catalog ---
-		{"service-catalog list", []string{"service-catalog", "list"}, []wantRequest{{method: "GET", path: "/api/v2/services/definitions", query: []string{"page[size]=50"}}}},
+		{"service-catalog list", []string{"service-catalog", "list"}, []wantRequest{{method: "GET", path: "/api/v2/services/definitions", query: []string{"page[size]=51"}}}},
 		{"service-catalog get", []string{"service-catalog", "get", "web"}, []wantRequest{{method: "GET", path: "/api/v2/services/definitions/web"}}},
 		{"services get", []string{"services", "get", "web"}, []wantRequest{{method: "GET", path: "/api/v2/services/definitions/web", query: []string{"schema_version=v2.2"}}}},
 		{"services deps", []string{"services", "deps", "web", "--direction", "upstream"}, []wantRequest{{method: "GET", path: "/api/v1/service_dependencies", query: []string{"env=production", "start=", "end="}}}},

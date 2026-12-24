@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,12 +74,8 @@ func TestListMonitorsLimitZeroPaginates(t *testing.T) {
 	c := client.New("k", "a", "datadoghq.eu", false)
 	c.SetBaseURL(srv.URL)
 
-	data, err := listMonitors(context.Background(), c, url.Values{}, 0)
+	items, err := listMonitors(c, url.Values{}, 0)
 	if err != nil {
-		t.Fatal(err)
-	}
-	var items []map[string]any
-	if err := json.Unmarshal(data, &items); err != nil {
 		t.Fatal(err)
 	}
 	if len(items) != total || pages != 3 {
@@ -97,10 +92,10 @@ func TestListMonitorsLimitSinglePage(t *testing.T) {
 	defer srv.Close()
 	c := client.New("k", "a", "datadoghq.eu", false)
 	c.SetBaseURL(srv.URL)
-	if _, err := listMonitors(context.Background(), c, url.Values{}, 25); err != nil {
+	if _, err := listMonitors(c, url.Values{}, 25); err != nil {
 		t.Fatal(err)
 	}
-	if gotSize != "25" || gotPage != "" {
+	if gotSize != "26" || gotPage != "0" {
 		t.Fatalf("page_size=%q page=%q", gotSize, gotPage)
 	}
 }

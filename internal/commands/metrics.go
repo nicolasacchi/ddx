@@ -50,7 +50,8 @@ func init() {
 	aliasFlag(metricsQueryCmd, "query", "queries")
 	metricsQueryCmd.Flags().StringArrayVar(&metricsFormulas, "formulas", nil, "Formula expressions (repeatable, e.g. --formulas \"query0 + query1\"; a single value may also comma-join multiple formulas — split happens outside {}/()/quotes, so \"anomalies(query0, \\\"basic\\\", 2)\" with an internal comma works)")
 	metricsQueryCmd.Flags().StringVar(&metricsInterval, "interval", "", "Time bucket interval: milliseconds (e.g. 300000, back-compat), a Go duration (e.g. 90s, 1h30m), or day/week suffix (e.g. 1d, 2w)")
-	metricsQueryCmd.Flags().BoolVar(&metricsRaw, "raw", false, "Return raw CSV data instead of binned stats")
+	metricsQueryCmd.Flags().BoolVar(&metricsRaw, "raw", false, "Not supported")
+	removedFlag(metricsQueryCmd, "raw", "the output is already the unprocessed series, as JSON", "drop the flag; --summary gives min, max and average")
 	metricsQueryCmd.Flags().BoolVar(&metricsCloudCost, "cloud-cost", false, "Query Cloud Cost Management data")
 	metricsQueryCmd.Flags().BoolVar(&metricsSummary, "summary", false, "Return binned stats (min/max/avg per time bucket)")
 	metricsQueryCmd.Flags().StringVar(&metricsergoMetricHint, "metric", "", "Shortcut for a single query: builds \"avg:<metric>{*}\" (mutually exclusive with --queries)")
@@ -60,7 +61,7 @@ func init() {
 	aliasFlag(metricsListCmd, "query", "name-filter")
 	metricsListCmd.Flags().StringVar(&metricsTagFilter, "tag-filter", "", "Tag filter (e.g., \"service:redis* AND host:prod-1\")")
 
-	metricsContextCmd.Flags().BoolVar(&metricsCtxTags, "include-tags", false, "Include all tag values")
+	metricsContextCmd.Flags().BoolVar(&metricsCtxTags, "include-tags", true, "Include the tag values; --include-tags=false gives the tag names only")
 	metricsContextCmd.Flags().BoolVar(&metricsCtxAssets, "include-assets", false, "Include related dashboards/monitors/SLOs")
 	metricsContextCmd.Flags().StringVar(&metricsCtxScope, "scope-tags", "", "Pre-filter tags (comma-separated, e.g., env:prod,region:eu)")
 
@@ -187,13 +188,15 @@ Examples:
 	},
 }
 
+// computeMetricsSummary reduces each series to its min, max, average and the
+// value per interval. Intervals without a point are left out, not counted as 0.
 func computeMetricsSummary(data json.RawMessage) json.RawMessage {
 	// Datadog timeseries v2 response: attributes.times[], attributes.values[][], attributes.series[]
 	var resp struct {
 		Data struct {
 			Attributes struct {
-				Times  []int64     `json:"times"`
-				Values [][]float64 `json:"values"`
+				Times  []int64      `json:"times"`
+				Values [][]*float64 `json:"values"` // null = no point in the interval
 				Series []struct {
 					QueryIndex int      `json:"query_index"`
 					GroupTags  []string `json:"group_tags"`
@@ -209,28 +212,37 @@ func computeMetricsSummary(data json.RawMessage) json.RawMessage {
 	}
 
 	attrs := resp.Data.Attributes
-	var summaries []map[string]any
+	summaries := []map[string]any{}
 
 	for i, series := range attrs.Series {
 		if i >= len(attrs.Values) {
 			continue
 		}
-		vals := attrs.Values[i]
-		if len(vals) == 0 {
-			continue
-		}
-
-		min, max, sum := vals[0], vals[0], 0.0
+		var min, max, sum float64
 		count := 0
-		for _, v := range vals {
-			if v < min {
+		buckets := []map[string]any{}
+		for j, p := range attrs.Values[i] {
+			if p == nil {
+				continue
+			}
+			v := *p
+			if count == 0 || v < min {
 				min = v
 			}
-			if v > max {
+			if count == 0 || v > max {
 				max = v
 			}
 			sum += v
 			count++
+
+			bucket := map[string]any{"value": v}
+			if j < len(attrs.Times) {
+				bucket["time"] = time.Unix(attrs.Times[j]/1000, 0).UTC().Format(time.RFC3339)
+			}
+			buckets = append(buckets, bucket)
+		}
+		if count == 0 {
+			continue
 		}
 
 		s := map[string]any{
@@ -249,15 +261,6 @@ func computeMetricsSummary(data json.RawMessage) json.RawMessage {
 			s["unit"] = series.Unit[0].Name
 		}
 
-		// Per-bucket breakdown
-		var buckets []map[string]any
-		for j, v := range vals {
-			bucket := map[string]any{"value": v}
-			if j < len(attrs.Times) {
-				bucket["time"] = time.Unix(attrs.Times[j]/1000, 0).UTC().Format(time.RFC3339)
-			}
-			buckets = append(buckets, bucket)
-		}
 		s["buckets"] = buckets
 
 		summaries = append(summaries, s)
@@ -332,7 +335,8 @@ var metricsContextCmd = &cobra.Command{
 
 Examples:
   ddx metrics context system.cpu.user
-  ddx metrics context system.cpu.user --include-tags --include-assets
+  ddx metrics context system.cpu.user --include-tags=false   # tag names without values
+  ddx metrics context system.cpu.user --include-assets
   ddx metrics context system.cpu.user --scope-tags "env:prod,region:eu"`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -345,6 +349,9 @@ Examples:
 
 		// Fetch tags
 		params := url.Values{}
+		if !metricsCtxTags {
+			params.Set("filter[include_tag_values]", "false")
+		}
 		if metricsCtxScope != "" {
 			for _, tag := range strings.Split(metricsCtxScope, ",") {
 				params.Add("filter[tags]", strings.TrimSpace(tag))

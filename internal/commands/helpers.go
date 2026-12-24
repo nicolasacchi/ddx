@@ -74,6 +74,10 @@ func pageLimit() int {
 	return limitFlag
 }
 
+// maxPageOf has the labels of the searches that return fewer rows per call than
+// maxPage.
+var maxPageOf = map[string]int{"cicd pipelines": 1000, "cicd tests": 1000}
+
 // hasAggregateCmd lists the extractWithMeta labels that have a sibling
 // "<label> aggregate" command to suggest in the truncation hint.
 var hasAggregateCmd = map[string]bool{"logs": true, "rum": true}
@@ -99,8 +103,12 @@ func extractWithMetaTo(w io.Writer, raw json.RawMessage, cmd string, limit int, 
 		}
 		if wrapper.Meta.Page.After != "" && limit > 0 && !quiet {
 			var rows []json.RawMessage
-			if json.Unmarshal(wrapper.Data, &rows) == nil && len(rows) == limit {
-				if limit >= maxPage {
+			most := maxPage
+			if m, ok := maxPageOf[cmd]; ok {
+				most = m
+			}
+			if json.Unmarshal(wrapper.Data, &rows) == nil && len(rows) >= min(limit, most) {
+				if len(rows) >= most {
 					emitf(w, "%s: showing %d, more results exist; that is the most one call returns: narrow the search or the time range (--from, --to)\n", cmd, len(rows))
 				} else if hasAggregateCmd[cmd] {
 					emitf(w, "%s: showing %d, more results exist; raise --limit or use \"%s aggregate\" for counts\n", cmd, len(rows), cmd)

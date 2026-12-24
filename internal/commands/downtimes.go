@@ -51,11 +51,14 @@ var downtimesListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "api/v2/downtime", nil)
+		rows, _, err := readList(c, pagedList{
+			name: "downtimes", path: "api/v2/downtime",
+			pageParam: "page[offset]", sizeParam: "page[limit]", byOffset: true, totalPath: "meta.page.total_filtered_count",
+		}, limitFlag)
 		if err != nil {
 			return err
 		}
-		return printData("", extractData(data))
+		return printData("", joinRows(rows))
 	},
 }
 
