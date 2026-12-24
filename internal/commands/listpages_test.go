@@ -315,3 +315,34 @@ func TestProfileListSaysThePageIsFull(t *testing.T) {
 		}
 	}
 }
+
+// An endpoint that stops before its own total did not give the whole list.
+func TestListShorterThanItsTotalIsReported(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		ignores bool // every page repeats the first; otherwise the second is empty
+		total   int
+		want    string
+	}{
+		{"repeated page", true, 250, "teams: INCOMPLETE: read 100 of 250"},
+		{"empty page", false, 250, "teams: INCOMPLETE: read 100 of 250"},
+		{"complete", true, 100, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ct := &captureTransport{respond: func(r *http.Request) (int, string) {
+				n := 100
+				if !tt.ignores && r.URL.Query().Get("page[number]") != "0" {
+					n = 0
+				}
+				return 200, fmt.Sprintf(`{"data":%s,"meta":{"pagination":{"total":%d}}}`, numbered(n, `{"id":"t%d","attributes":{}}`), tt.total)
+			}}
+			stdout, stderr, err := runCLIStreams(t, ct, "teams", "list", "--limit", "0", "--quiet")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := len(listedIDs(t, stdout)); n != 100 || strings.TrimSpace(stderr) != tt.want {
+				t.Errorf("%d rows, stderr %q, want %q", n, stderr, tt.want)
+			}
+		})
+	}
+}

@@ -84,7 +84,8 @@ func readList(c *client.Client, l pagedList, limit int) ([]json.RawMessage, int,
 			return nil, 0, fmt.Errorf("%s: %w", l.name, err)
 		}
 		if l.totalPath != "" {
-			total = int(gjson.GetBytes(raw, l.totalPath).Int())
+			// A page past the end may give no total: keep the one known.
+			total = max(total, int(gjson.GetBytes(raw, l.totalPath).Int()))
 		}
 		// An endpoint that does not page answers every request with the same rows.
 		repeated := len(rows) > 0 && bytes.Equal(rows[0], first)
@@ -100,6 +101,9 @@ func readList(c *client.Client, l pagedList, limit int) ([]json.RawMessage, int,
 			next++
 			continue
 		case len(rows) == 0 || repeated:
+			if total > len(all) {
+				emitf(os.Stderr, "%s: INCOMPLETE: read %d of %d\n", l.name, len(all), total)
+			}
 			return all, total, nil
 		case total > 0 && len(all) >= total, total == 0 && len(rows) < size:
 			return all, total, nil
