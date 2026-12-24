@@ -406,7 +406,7 @@ ddx services list
 ddx services get web
 ddx services deps web --direction downstream
 ddx services deps web --direction upstream --mermaid
-ddx services team backend
+ddx services team backend                    # definitions whose owner is the team; [] and a note for an unknown one
 ```
 
 ### `scorecards`, `investigations`, `network` — Service Health & Network Visibility

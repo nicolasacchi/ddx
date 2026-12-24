@@ -179,7 +179,7 @@ func TestCommandRequests(t *testing.T) {
 		{"service-catalog get", []string{"service-catalog", "get", "web"}, []wantRequest{{method: "GET", path: "/api/v2/services/definitions/web"}}},
 		{"services get", []string{"services", "get", "web"}, []wantRequest{{method: "GET", path: "/api/v2/services/definitions/web", query: []string{"schema_version=v2.2"}}}},
 		{"services deps", []string{"services", "deps", "web", "--direction", "upstream"}, []wantRequest{{method: "GET", path: "/api/v1/service_dependencies", query: []string{"env=production", "start=", "end="}}}},
-		{"services team", []string{"services", "team", "backend"}, []wantRequest{{method: "GET", path: "/api/v2/services/definitions", query: []string{"filter[team]=backend"}}}},
+		{"services team", []string{"services", "team", "backend"}, []wantRequest{{method: "GET", path: "/api/v2/services/definitions", query: []string{"page[size]=100", "page[number]=0"}}}},
 
 		// --- synthetics / tags / users ---
 		{"synthetics list", []string{"synthetics", "list"}, []wantRequest{{method: "GET", path: "/api/v1/synthetics/tests"}}},

@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
+	"github.com/nicolasacchi/ddx/internal/client"
 	"github.com/spf13/cobra"
 )
 
@@ -47,37 +51,9 @@ last 24 hours: --from and --to do not apply.`,
 			return err
 		}
 
-		// Auto-paginate to get all services
-		var allItems []json.RawMessage
-		pageSize := 100
-		page := 0
-		for {
-			params := url.Values{}
-			if servicesQuery != "" {
-				params.Set("filter", servicesQuery)
-			}
-			params.Set("page[size]", fmt.Sprintf("%d", pageSize))
-			params.Set("page[number]", fmt.Sprintf("%d", page))
-
-			data, err := c.Get(context.Background(), "api/v2/services/definitions", params)
-			if err != nil {
-				return err
-			}
-
-			items := extractData(data)
-			var batch []json.RawMessage
-			if json.Unmarshal(items, &batch) != nil || len(batch) == 0 {
-				break
-			}
-			allItems = append(allItems, batch...)
-
-			if len(batch) < pageSize {
-				break
-			}
-			page++
-			if page > 20 { // safety limit
-				break
-			}
+		allItems, err := serviceDefinitions(cmd, c, servicesQuery)
+		if err != nil {
+			return err
 		}
 
 		// Also fetch APM-discovered services from dependency map and merge
@@ -200,23 +176,104 @@ Examples:
 var servicesTeamCmd = &cobra.Command{
 	Use:   "team <team-name>",
 	Short: "List services owned by a team",
-	Args:  cobra.ExactArgs(1),
+	Long: `List the services of the Service Catalog whose definition names the team as an
+owner (upper and lower case count as equal). A team that no definition names
+gives an empty list and a note with the teams that exist.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {
 			return err
 		}
 
-		params := url.Values{}
-		params.Set("filter[team]", args[0])
-
-		data, err := c.Get(context.Background(), "api/v2/services/definitions", params)
+		// The endpoint has no team filter: it ignores filter[team].
+		definitions, err := serviceDefinitions(cmd, c, "")
 		if err != nil {
 			return err
 		}
-
-		return printData("", extractData(data))
+		owned := []json.RawMessage{}
+		teams := map[string]bool{}
+		for _, definition := range definitions {
+			match := false
+			for _, team := range serviceTeams(definition) {
+				teams[team] = true
+				match = match || strings.EqualFold(team, args[0])
+			}
+			if match {
+				owned = append(owned, definition)
+			}
+		}
+		if len(owned) == 0 && !quietFlag {
+			names := "none names a team"
+			if len(teams) > 0 {
+				names = "their teams: " + strings.Join(slices.Sorted(maps.Keys(teams)), ", ")
+			}
+			emitf(cmd.ErrOrStderr(), "note: none of the %d service definitions names team %q (%s)\n", len(definitions), args[0], names)
+		}
+		out, _ := json.Marshal(owned)
+		return printData("", out)
 	},
+}
+
+// serviceDefinitions reads every page of the service definitions.
+func serviceDefinitions(cmd *cobra.Command, c *client.Client, filter string) ([]json.RawMessage, error) {
+	const pageSize, maxPages = 100, 21 // maxPages stops an endpoint that never ends
+	var all []json.RawMessage
+	for page := 0; page < maxPages; page++ {
+		params := url.Values{}
+		if filter != "" {
+			params.Set("filter", filter)
+		}
+		params.Set("page[size]", fmt.Sprintf("%d", pageSize))
+		params.Set("page[number]", fmt.Sprintf("%d", page))
+
+		data, err := c.Get(context.Background(), "api/v2/services/definitions", params)
+		if err != nil {
+			return nil, err
+		}
+		var batch []json.RawMessage
+		if json.Unmarshal(extractData(data), &batch) != nil {
+			return all, nil
+		}
+		all = append(all, batch...)
+		if len(batch) < pageSize {
+			return all, nil
+		}
+	}
+	if !quietFlag {
+		emitf(cmd.ErrOrStderr(), "note: stopped after %d service definitions, there may be more\n", len(all))
+	}
+	return all, nil
+}
+
+// serviceTeams returns the teams that a service definition names as owners:
+// "team" in schema v2, "org.team" in v1, the metadata owners in v3.
+func serviceTeams(definition json.RawMessage) []string {
+	var d struct {
+		Attributes struct {
+			Schema struct {
+				Team string `json:"team"`
+				Org  struct {
+					Team string `json:"team"`
+				} `json:"org"`
+				Metadata struct {
+					Owner            string `json:"owner"`
+					AdditionalOwners []struct {
+						Name string `json:"name"`
+					} `json:"additionalOwners"`
+				} `json:"metadata"`
+			} `json:"schema"`
+		} `json:"attributes"`
+	}
+	if json.Unmarshal(definition, &d) != nil {
+		return nil
+	}
+	schema := d.Attributes.Schema
+	names := []string{schema.Team, schema.Org.Team, schema.Metadata.Owner}
+	for _, owner := range schema.Metadata.AdditionalOwners {
+		names = append(names, owner.Name)
+	}
+	return slices.DeleteFunc(names, func(name string) bool { return name == "" })
 }
 
 func printMermaid(service, direction string, data json.RawMessage) error {
