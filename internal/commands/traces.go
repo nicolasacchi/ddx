@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/nicolasacchi/ddx/internal/client"
 	"github.com/nicolasacchi/ddx/internal/timeparse"
 	"github.com/spf13/cobra"
 )
@@ -208,16 +209,25 @@ var tracesListCmd = &cobra.Command{
 var tracesGetCmd = &cobra.Command{
 	Use:   "get <trace-id>",
 	Short: "Get a trace by ID with optional hierarchy view",
-	Long: `Fetch a trace by its ID. Searches the last 48 hours and returns at most 200
-spans: --from and --to do not apply.
+	Long: `Fetch a trace by its ID. Searches the last 48 hours and returns the 200 newest
+spans, with a warning when there may be more: --from and --to do not apply.
 
-Use --service-entry-only to collapse internal spans to service boundaries.
-Use --include-path to filter spans matching a specific service.
+--service-entry-only prints the services of the trace and their number of
+spans. Datadog counts them, among the spans indexed in the last 48 hours; when
+the trace endpoint of "ddx traces waterfall" returns more spans, those are
+counted instead. Counts of a very large trace can be approximate.
+--include-path key:value keeps the spans with exactly that value, among the
+20,000 newest of the last 48 hours. The key is a field of the span (service, env,
+status, operation_name, resource_name) or the dotted path of a custom attribute
+(http.method); with @ in front it is only a custom attribute. The value is text, a
+number or a boolean. A note says when no span matches. With both flags, the
+matching spans are counted.
 
 Examples:
   ddx traces get 0123456789abcdef0123456789abcdef
   ddx traces get 0123456789abcdef --service-entry-only
-  ddx traces get 0123456789abcdef --include-path "service:web"`,
+  ddx traces get 0123456789abcdef --include-path "service:web"
+  ddx traces get 0123456789abcdef --include-path "@http.method:GET"`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
@@ -225,24 +235,50 @@ Examples:
 			return err
 		}
 
+		key, value, isPair := strings.Cut(traceIncludePath, ":")
+		if traceIncludePath != "" && (!isPair || strings.TrimPrefix(key, "@") == "") {
+			return validationError(fmt.Sprintf("invalid --include-path %q", traceIncludePath), "use key:value, such as service:web")
+		}
+
 		from, _ := parseTimeValue("48h")
 		to, _ := parseTimeValue("now")
-		body := spanSearchBody(fmt.Sprintf("trace_id:%s", args[0]), from, to, 200)
-		data, err := c.PostRead(context.Background(), "api/v2/spans/events/search", body)
+
+		var spans json.RawMessage
+		if traceServiceEntry && traceIncludePath == "" {
+			spans, err = traceServiceCounts(cmd, c, args[0], from, to)
+		} else {
+			pageSize, pages := traceGetSpans, 1
+			if traceIncludePath != "" {
+				pageSize, pages = maxPage, traceFilterPages
+			}
+			var more bool
+			spans, more, err = searchTraceSpans(c, args[0], from, to, pageSize, pages)
+			if err != nil {
+				return err
+			}
+			if more {
+				warnPartialTrace(cmd, pageSize*pages)
+			}
+			if traceIncludePath != "" {
+				var read, found int
+				spans, read, found, err = filterSpansByAttribute(spans, key, value)
+				if err != nil {
+					return err
+				}
+				if read > 0 && string(spans) == "[]" && !quietFlag {
+					if found == 0 {
+						emitf(cmd.ErrOrStderr(), "note: none of the %d spans that were read has a value for the attribute %q\n", read, key)
+					} else {
+						emitf(cmd.ErrOrStderr(), "note: none of the %d spans that were read has %q as %q; spans with another value: %d\n", read, value, key, found)
+					}
+				}
+			}
+			if traceServiceEntry {
+				spans = collapseToServiceEntry(spans)
+			}
+		}
 		if err != nil {
 			return err
-		}
-
-		spans := extractData(data)
-
-		// Service-entry-only: group spans by service, show only service boundaries
-		if traceServiceEntry {
-			spans = collapseToServiceEntry(spans)
-		}
-
-		// Include-path: filter spans matching a specific query
-		if traceIncludePath != "" {
-			spans = filterSpansByPath(spans, traceIncludePath)
 		}
 
 		// Show explorer URL
@@ -261,84 +297,279 @@ Examples:
 
 func init() {
 	tracesCmd.AddCommand(tracesGetCmd)
-	tracesGetCmd.Flags().BoolVar(&traceServiceEntry, "service-entry-only", false, "Collapse spans to service boundaries")
-	tracesGetCmd.Flags().StringVar(&traceIncludePath, "include-path", "", "Filter spans (e.g., service:web)")
+	tracesGetCmd.Flags().BoolVar(&traceServiceEntry, "service-entry-only", false, "Print the services of the trace and their number of spans")
+	tracesGetCmd.Flags().StringVar(&traceIncludePath, "include-path", "", "Keep the spans with this attribute, as key:value (e.g., service:web, @http.method:GET)")
 }
 
-// collapseToServiceEntry groups spans by service, keeping only unique services with counts.
-func collapseToServiceEntry(data json.RawMessage) json.RawMessage {
-	var items []map[string]any
-	if json.Unmarshal(data, &items) != nil {
-		return data
-	}
+const (
+	traceGetSpans = 200 // spans that traces get prints
+	// traceFilterPages pages of maxPage spans are read for --include-path.
+	traceFilterPages = 4
+	// traceEndpointMax: on larger traces GetTraceByID takes seconds to minutes,
+	// and has left out thousands of spans.
+	traceEndpointMax = 10000
 
-	serviceMap := map[string]map[string]any{}
-	for _, item := range items {
-		svc := "unknown"
-		if attrs, ok := item["attributes"].(map[string]any); ok {
-			if s, ok := attrs["service"].(string); ok {
-				svc = s
-			}
-		}
-		if _, exists := serviceMap[svc]; !exists {
-			serviceMap[svc] = map[string]any{
-				"service":    svc,
-				"span_count": 0,
-			}
-		}
-		serviceMap[svc]["span_count"] = serviceMap[svc]["span_count"].(int) + 1
-	}
+	partialCounts = "warning: the counts can be partial: %s\n"
+)
 
-	var result []map[string]any
-	for _, v := range serviceMap {
-		result = append(result, v)
+// warnPartialTrace says that the trace may have more spans than those read.
+func warnPartialTrace(cmd *cobra.Command, read int) {
+	if !quietFlag {
+		emitf(cmd.ErrOrStderr(), "warning: only the %d newest spans of this trace were read and there may be more, so this result can be partial; --service-entry-only counts them without this limit\n", read)
 	}
-
-	out, _ := json.Marshal(result)
-	return out
 }
 
-// filterSpansByPath keeps only spans where attributes match a key:value pattern.
-func filterSpansByPath(data json.RawMessage, path string) json.RawMessage {
-	parts := splitColon(path)
-	if len(parts) != 2 {
-		return data
-	}
-	key, value := parts[0], parts[1]
-
-	var items []map[string]any
-	if json.Unmarshal(data, &items) != nil {
-		return data
-	}
-
-	var filtered []map[string]any
-	for _, item := range items {
-		if attrs, ok := item["attributes"].(map[string]any); ok {
-			if v, ok := attrs[key].(string); ok && v == value {
-				filtered = append(filtered, item)
-			}
+// searchTraceSpans returns the indexed spans of a trace, newest first, from at
+// most pages pages of the span search. more says that the last page was full and
+// had a cursor: other spans may exist.
+func searchTraceSpans(c *client.Client, traceID string, from, to int64, pageSize, pages int) (spans json.RawMessage, more bool, err error) {
+	body := spanSearchBody("trace_id:"+traceID, from, to, pageSize)
+	page := body["data"].(map[string]any)["attributes"].(map[string]any)["page"].(map[string]any)
+	all := []json.RawMessage{}
+	for range pages {
+		raw, err := c.PostRead(context.Background(), "api/v2/spans/events/search", body)
+		if err != nil {
+			return nil, false, err
 		}
-	}
-	if filtered == nil {
-		filtered = []map[string]any{}
-	}
-
-	out, _ := json.Marshal(filtered)
-	return out
-}
-
-func splitColon(s string) []string {
-	idx := -1
-	for i := 0; i < len(s); i++ {
-		if s[i] == ':' {
-			idx = i
+		var resp struct {
+			Data []json.RawMessage `json:"data"`
+			Meta struct {
+				Page struct {
+					After string `json:"after"`
+				} `json:"page"`
+			} `json:"meta"`
+		}
+		if err := json.Unmarshal(raw, &resp); err != nil {
+			return nil, false, fmt.Errorf("parse spans: %w", err)
+		}
+		all = append(all, resp.Data...)
+		more = len(resp.Data) >= pageSize && resp.Meta.Page.After != ""
+		if !more {
 			break
 		}
+		page["cursor"] = resp.Meta.Page.After
 	}
-	if idx < 0 {
-		return []string{s}
+	spans, err = json.Marshal(all)
+	return spans, more, err
+}
+
+// serviceCount is one row of traces get --service-entry-only.
+type serviceCount struct {
+	Service   string `json:"service"`
+	SpanCount int    `json:"span_count"`
+}
+
+func totalSpans(rows []serviceCount) (n int) {
+	for _, r := range rows {
+		n += r.SpanCount
 	}
-	return []string{s[:idx], s[idx+1:]}
+	return n
+}
+
+// traceServiceCounts counts the spans of each service of a trace. Neither source
+// is complete on its own: the trace endpoint returns only part of a large trace,
+// without is_truncated, and the aggregation sees indexed spans only. So both are
+// read and the one with more spans is used, except that the trace endpoint is not
+// asked for a trace over traceEndpointMax: it can take minutes, and leave spans out.
+func traceServiceCounts(cmd *cobra.Command, c *client.Client, traceID string, from, to int64) (json.RawMessage, error) {
+	indexed, partial, aggErr := aggregateTraceServices(c, traceID, from, to)
+	if aggErr == nil && totalSpans(indexed) > traceEndpointMax {
+		if partial != "" && !quietFlag {
+			emitf(cmd.ErrOrStderr(), partialCounts, partial)
+		}
+		return json.Marshal(indexed)
+	}
+	trace, traceErr := fetchTrace(c, traceID)
+	if aggErr != nil && traceErr != nil {
+		return nil, aggErr
+	}
+	var whole []serviceCount
+	if traceErr == nil {
+		services := make([]string, len(trace.Data.Attributes.Spans))
+		for i, span := range trace.Data.Attributes.Spans {
+			services[i] = span.Service
+		}
+		whole = countServices(services)
+	}
+	rows, fromTrace := indexed, aggErr != nil || totalSpans(whole) > totalSpans(indexed)
+	if fromTrace {
+		rows = whole
+	}
+	if !quietFlag {
+		switch {
+		case aggErr != nil:
+			emitf(cmd.ErrOrStderr(), "warning: the indexed spans could not be counted (%v): the counts are those of the trace endpoint, which can leave out spans of a large trace\n", aggErr)
+		case fromTrace && trace.Data.Attributes.IsTruncated:
+			emitln(cmd.ErrOrStderr(), "warning: Datadog truncated the trace: the counts are partial")
+		case !fromTrace && partial != "":
+			emitf(cmd.ErrOrStderr(), partialCounts, partial)
+		case traceErr != nil:
+			emitf(cmd.ErrOrStderr(), "warning: the trace endpoint could not be read (%v): the counts are those of the spans indexed in the last 48 hours\n", traceErr)
+		}
+	}
+	return json.Marshal(rows)
+}
+
+// aggregateTraceServices counts the indexed spans of a trace by service with the
+// aggregation endpoint. partial says why the answer may not have every span.
+func aggregateTraceServices(c *client.Client, traceID string, from, to int64) (rows []serviceCount, partial string, err error) {
+	const noService = "unknown"
+	body := spanAggregateBody("trace_id:"+traceID, from, to, "service", fullPage)
+	groups := body["data"].(map[string]any)["attributes"].(map[string]any)["group_by"].([]map[string]any)
+	groups[0]["missing"] = noService // spans without a service are left out otherwise
+	raw, err := c.PostRead(context.Background(), "api/v2/spans/analytics/aggregate", body)
+	if err != nil {
+		return nil, "", err
+	}
+	var resp struct {
+		Data []struct {
+			Attributes struct {
+				By      map[string]any     `json:"by"`
+				Compute map[string]float64 `json:"compute"`
+			} `json:"attributes"`
+		} `json:"data"`
+		Meta struct {
+			Status   string `json:"status"`
+			Warnings []struct {
+				Title  string `json:"title"`
+				Detail string `json:"detail"`
+			} `json:"warnings"`
+		} `json:"meta"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, "", fmt.Errorf("parse span counts: %w", err)
+	}
+	rows = make([]serviceCount, 0, len(resp.Data))
+	for _, bucket := range resp.Data {
+		service, _ := bucket.Attributes.By["service"].(string)
+		n, ok := bucket.Attributes.Compute["c0"]
+		if !ok {
+			return nil, "", fmt.Errorf("parse span counts: a group has no count")
+		}
+		if service == "" {
+			service = noService
+		}
+		rows = append(rows, serviceCount{service, int(n)})
+	}
+	sortServices(rows)
+	switch {
+	case resp.Meta.Status == "timeout":
+		partial = "the query timed out"
+	case len(resp.Meta.Warnings) > 0:
+		w := resp.Meta.Warnings[0]
+		partial = strings.TrimSpace(w.Title + " " + w.Detail)
+	case len(rows) >= fullPage:
+		partial = fmt.Sprintf("only the %d services with most spans are listed", fullPage)
+	}
+	return rows, partial, nil
+}
+
+// collapseToServiceEntry counts the spans of each service in a search answer.
+func collapseToServiceEntry(data json.RawMessage) json.RawMessage {
+	var items []struct {
+		Attributes struct {
+			Service string `json:"service"`
+		} `json:"attributes"`
+	}
+	if json.Unmarshal(data, &items) != nil {
+		return data
+	}
+	services := make([]string, len(items))
+	for i, item := range items {
+		services[i] = item.Attributes.Service
+	}
+	out, _ := json.Marshal(countServices(services))
+	return out
+}
+
+// countServices counts how many times each service appears.
+func countServices(services []string) []serviceCount {
+	counts := map[string]int{}
+	for _, s := range services {
+		if s == "" {
+			s = "unknown"
+		}
+		counts[s]++
+	}
+	rows := make([]serviceCount, 0, len(counts))
+	for s, n := range counts {
+		rows = append(rows, serviceCount{s, n})
+	}
+	sortServices(rows)
+	return rows
+}
+
+// sortServices puts the largest count first.
+func sortServices(rows []serviceCount) {
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].SpanCount != rows[j].SpanCount {
+			return rows[i].SpanCount > rows[j].SpanCount
+		}
+		return rows[i].Service < rows[j].Service
+	})
+}
+
+// filterSpansByAttribute keeps the spans whose attribute key has this value.
+// found counts the spans that have the attribute, with any value.
+func filterSpansByAttribute(data json.RawMessage, key, value string) (kept json.RawMessage, read, found int, err error) {
+	var items []json.RawMessage
+	if err := json.Unmarshal(data, &items); err != nil {
+		return nil, 0, 0, fmt.Errorf("parse spans: %w", err)
+	}
+	matching := []json.RawMessage{}
+	for _, item := range items {
+		var span struct {
+			Attributes map[string]any `json:"attributes"`
+		}
+		dec := json.NewDecoder(bytes.NewReader(item))
+		dec.UseNumber() // compare a number as it is written
+		if err := dec.Decode(&span); err != nil {
+			return nil, 0, 0, fmt.Errorf("parse span: %w", err)
+		}
+		if v, ok := spanAttribute(span.Attributes, key); ok {
+			found++
+			if v == value {
+				matching = append(matching, item)
+			}
+		}
+	}
+	kept, err = json.Marshal(matching)
+	return kept, len(items), found, err
+}
+
+// spanAttribute returns an attribute of a span as text: a field of the span, such
+// as service, or else a custom attribute. A key with @ is only a custom one.
+func spanAttribute(attributes map[string]any, key string) (string, bool) {
+	custom, _ := attributes["custom"].(map[string]any)
+	if name, ok := strings.CutPrefix(key, "@"); ok {
+		return attributeText(custom, name)
+	}
+	if v, ok := attributeText(attributes, key); ok {
+		return v, true
+	}
+	return attributeText(custom, key)
+}
+
+// attributeText returns the text, number or boolean at a dotted path. A key of m
+// can have dots itself.
+func attributeText(m map[string]any, path string) (string, bool) {
+	switch v := m[path].(type) {
+	case string:
+		return v, true
+	case json.Number, bool:
+		return fmt.Sprint(v), true
+	}
+	for i := range path {
+		if path[i] != '.' {
+			continue
+		}
+		if sub, ok := m[path[:i]].(map[string]any); ok {
+			if v, ok := attributeText(sub, path[i+1:]); ok {
+				return v, true
+			}
+		}
+	}
+	return "", false
 }
 
 func parseTimeValue(s string) (int64, error) {
@@ -352,9 +583,11 @@ func parseTimeValue(s string) (int64, error) {
 // waterfall — the last high-value MCP fallback for trace inspection.
 var tracesscalarWaterfallCmd = &cobra.Command{
 	Use:   "waterfall <trace-id>",
-	Short: "Render a full trace as an indented span-tree waterfall",
-	Long: `Fetch the complete trace (every span, via GetTraceByID) and reconstruct the
-parent/child span tree client-side, rendered as a waterfall.
+	Short: "Render a trace as an indented span-tree waterfall",
+	Long: `Fetch the trace with GetTraceByID and reconstruct the parent/child span tree
+client-side, rendered as a waterfall. Datadog can leave out spans of a very
+large trace without saying so: "ddx traces get <trace-id> --service-entry-only"
+counts the indexed ones.
 
 Default output (TTY/human) is indented text: one line per span with
 service, resource (operation name), and duration in ms — marked [ERROR]
@@ -378,14 +611,9 @@ Examples:
 			return err
 		}
 
-		data, err := c.Get(context.Background(), "api/v2/trace/"+url.PathEscape(args[0]), nil)
+		resp, err := fetchTrace(c, args[0])
 		if err != nil {
 			return err
-		}
-
-		var resp tracesscalarTraceResponseRaw
-		if err := json.Unmarshal(data, &resp); err != nil {
-			return fmt.Errorf("parse trace response: %w", err)
 		}
 
 		if resp.Data.Attributes.IsTruncated {
@@ -450,6 +678,20 @@ type tracesscalarTraceResponseRaw struct {
 			Spans       []tracesscalarSpan `json:"spans"`
 		} `json:"attributes"`
 	} `json:"data"`
+}
+
+// fetchTrace reads a trace with GetTraceByID. A large trace can come back without
+// some of its spans and without is_truncated.
+func fetchTrace(c *client.Client, traceID string) (*tracesscalarTraceResponseRaw, error) {
+	data, err := c.Get(context.Background(), "api/v2/trace/"+url.PathEscape(traceID), nil)
+	if err != nil {
+		return nil, err
+	}
+	var resp tracesscalarTraceResponseRaw
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return nil, fmt.Errorf("parse trace response: %w", err)
+	}
+	return &resp, nil
 }
 
 // tracesscalarSpanNode is one node of the client-side reconstructed span

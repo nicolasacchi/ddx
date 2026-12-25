@@ -48,7 +48,7 @@ func init() {
 
 	metricsQueryCmd.Flags().StringArrayVar(&metricsQueries, "queries", nil, "Metric queries (repeatable, e.g. --queries \"avg:a{*}\" --queries \"avg:b{*}\"; a single value may also comma-join multiple queries — split happens outside {}/()/quotes, so \"avg:a{x:1,y:2},avg:b{*}\" works). Alias: --query")
 	aliasFlag(metricsQueryCmd, "query", "queries")
-	metricsQueryCmd.Flags().StringArrayVar(&metricsFormulas, "formulas", nil, "Formula expressions (repeatable, e.g. --formulas \"query0 + query1\"; a single value may also comma-join multiple formulas — split happens outside {}/()/quotes, so \"anomalies(query0, \\\"basic\\\", 2)\" with an internal comma works)")
+	metricsQueryCmd.Flags().StringArrayVar(&metricsFormulas, "formulas", nil, "Formula expressions (repeatable, e.g. --formulas \"query0 + query1\"; a single value may also comma-join multiple formulas — split happens outside {}/()/quotes, so \"anomalies(query0, \\\"basic\\\", 2)\" with an internal comma works). A metric that does not exist can count as 0: \"query0 / query1\" is 0, without a warning, when query0 is mistyped")
 	metricsQueryCmd.Flags().StringVar(&metricsInterval, "interval", "", "Time bucket interval: milliseconds (e.g. 300000, back-compat), a Go duration (e.g. 90s, 1h30m), or day/week suffix (e.g. 1d, 2w)")
 	metricsQueryCmd.Flags().BoolVar(&metricsRaw, "raw", false, "Not supported")
 	removedFlag(metricsQueryCmd, "raw", "the output is already the unprocessed series, as JSON", "drop the flag; --summary gives min, max and average")
@@ -177,7 +177,7 @@ Examples:
 
 		// Cloud cost metrics are not in the metric metadata API.
 		if !metricsCloudCost {
-			explainEmptyMetrics(c, data, queryStrs, formulaStrs)
+			explainEmptyMetrics(c, metricsWithoutData(data, queryStrs, formulaStrs))
 		}
 
 		if metricsSummary {
@@ -300,12 +300,16 @@ Examples:
 		if err != nil {
 			return err
 		}
-		data, total, err := fetchMetricsList(c, metricsNameFilter, metricsTagFilter, window, limitFlag)
+		data, total, more, err := fetchMetricsList(c, metricsNameFilter, metricsTagFilter, window, limitFlag)
 		if err != nil {
 			return err
 		}
-		if metricsNameFilter != "" && limitFlag > 0 && total > limitFlag && !quietFlag {
-			emitf(os.Stderr, "metrics: showing %d of %d matches; raise --limit (0 = all)\n", limitFlag, total)
+		if more && !quietFlag {
+			if metricsNameFilter != "" {
+				emitf(os.Stderr, "metrics: showing %d of %d matches; raise --limit (0 = all)\n", limitFlag, total)
+			} else {
+				emitf(os.Stderr, "metrics: showing %d, more exist; raise --limit (0 = all) or use --name-filter\n", min(total, limitFlag))
+			}
 		}
 		return printData("metrics.list", data)
 	},

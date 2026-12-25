@@ -64,7 +64,40 @@ func metricsWithoutData(resp json.RawMessage, queries, formulas []string) []stri
 			hasData[s.QueryIndex] = true
 		}
 	}
+	return metricsBehindEmpty(hasData, queries, formulas)
+}
 
+// scalarMetricsWithoutData is metricsWithoutData for the flattened rows of a
+// scalar query, which name their query ("query0") or repeat their formula.
+func scalarMetricsWithoutData(rows []map[string]any, queries, formulas []string) []string {
+	names := formulas
+	if len(names) == 0 {
+		names = make([]string, len(queries))
+		for i := range queries {
+			names[i] = "query" + strconv.Itoa(i)
+		}
+	}
+	hasData := map[int]bool{}
+	for _, row := range rows {
+		if row["value"] == nil {
+			continue
+		}
+		known := false
+		for i, name := range names {
+			if row["name"] == name {
+				hasData[i], known = true, true
+			}
+		}
+		if !known {
+			return nil // a value of unknown origin: claim nothing
+		}
+	}
+	return metricsBehindEmpty(hasData, queries, formulas)
+}
+
+// metricsBehindEmpty returns the metrics of the queries, or with formulas of the
+// queries that they refer to, whose index is not in hasData.
+func metricsBehindEmpty(hasData map[int]bool, queries, formulas []string) []string {
 	var empty []string // the queries to look at
 	if len(formulas) == 0 {
 		for i, q := range queries {
@@ -96,12 +129,11 @@ func metricsWithoutData(resp json.RawMessage, queries, formulas []string) []stri
 	return names
 }
 
-// explainEmptyMetrics says on stderr why a metrics query came back empty: a
+// explainEmptyMetrics says on stderr why the metrics in names came back empty: a
 // metric that does not exist answers exactly like one without data. The
 // metadata endpoint tells them apart (404). A lookup that fails in any other
 // way says nothing, and never fails the command.
-func explainEmptyMetrics(c *client.Client, resp json.RawMessage, queries, formulas []string) {
-	names := metricsWithoutData(resp, queries, formulas)
+func explainEmptyMetrics(c *client.Client, names []string) {
 	if len(names) > emptyMetricMaxLookups {
 		names = names[:emptyMetricMaxLookups]
 	}

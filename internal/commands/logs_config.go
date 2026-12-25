@@ -350,9 +350,14 @@ Examples:
 
 var rumlogsArchivesUpdateCmd = &cobra.Command{
 	Use:   "update <id>",
-	Short: "Update a logs archive (full replacement)",
-	Long: `Update a logs archive. Note this is a PUT — it REPLACES the archive's full
-configuration, it does not merge. Pass every attribute you want to keep.`,
+	Short: "Update a logs archive",
+	Long: `Update a logs archive. The API replaces the whole archive, so ddx reads it first
+and sends back the attributes that you do not give, among them lookup_attributes
+and partitioning_attributes, which have no flag. When the archive cannot be read,
+nothing is changed.
+
+--destination-json replaces the whole destination. --rehydration-tags "" removes
+the tags.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
@@ -360,10 +365,10 @@ configuration, it does not merge. Pass every attribute you want to keep.`,
 			return err
 		}
 		if dryRun() {
-			emitf(cmd.OutOrStdout(), "--dry-run: would replace logs archive %s, no changes made\n", args[0])
+			emitf(cmd.OutOrStdout(), "--dry-run: would update logs archive %s, no changes made\n", args[0])
 			return nil
 		}
-		if err := requireConfirm(fmt.Sprintf("replacing logs archive %s", args[0])); err != nil {
+		if err := requireConfirm(fmt.Sprintf("updating logs archive %s", args[0])); err != nil {
 			return err
 		}
 
@@ -384,8 +389,21 @@ configuration, it does not merge. Pass every attribute you want to keep.`,
 			RehydrationTags:         rumlogsArchRehydrationTags,
 		}
 		body := rumlogsArchiveBody(f)
+		attributes := body["data"].(map[string]any)["attributes"].(map[string]any)
+		if cmd.Flags().Changed("rehydration-tags") && len(rumlogsArchRehydrationTags) == 0 {
+			attributes["rehydration_tags"] = []string{}
+		}
 
-		data, err := c.Put(context.Background(), "api/v2/logs/config/archives/"+url.PathEscape(args[0]), body)
+		path := "api/v2/logs/config/archives/" + url.PathEscape(args[0])
+		current, err := c.Get(context.Background(), path, nil)
+		if err != nil {
+			return fmt.Errorf("read logs archive %s, which was not changed: %w", args[0], err)
+		}
+		if err := keepArchiveAttributes(attributes, current); err != nil {
+			return fmt.Errorf("logs archive %s was not changed: %w", args[0], err)
+		}
+
+		data, err := c.Put(context.Background(), path, body)
 		if err != nil {
 			return err
 		}
@@ -459,6 +477,28 @@ func rumlogsArchiveBody(f rumlogsArchiveFields) map[string]any {
 			"attributes": attrs,
 		},
 	}
+}
+
+// keepArchiveAttributes adds to attributes those of the current archive that are
+// not in it, except state, which the API sets.
+func keepArchiveAttributes(attributes map[string]any, current json.RawMessage) error {
+	var archive struct {
+		Data struct {
+			Attributes map[string]json.RawMessage `json:"attributes"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(current, &archive); err != nil {
+		return fmt.Errorf("parse the current archive: %w", err)
+	}
+	if len(archive.Data.Attributes) == 0 {
+		return fmt.Errorf("the answer to the read has no attributes")
+	}
+	for key, value := range archive.Data.Attributes {
+		if _, given := attributes[key]; !given && key != "state" && string(value) != "null" {
+			attributes[key] = value
+		}
+	}
+	return nil
 }
 
 // rumlogsParseDestinationJSON validates and wraps the raw --destination-json

@@ -3,6 +3,7 @@ package commands
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -301,5 +302,36 @@ func TestRumlogsCustomDestCreateAndUpdateBody(t *testing.T) {
 	}
 	if !reflect.DeepEqual(gotUpdate, wantUpdate) {
 		t.Fatalf("update: got %#v, want %#v", gotUpdate, wantUpdate)
+	}
+}
+
+func TestLogsArchivesUpdateKeepsWhatIsNotGiven(t *testing.T) {
+	args := []string{"logs", "archives", "update", "a1", "--name", "New", "--query", "q", "--destination-json", `{"type":"gcs"}`}
+	const stored = `{"data":{"id":"a1","type":"archives","attributes":{"name":"Old","query":"old","destination":{"type":"s3"},"state":"WORKING",` +
+		`"compression_method":"ZSTD","include_tags":true,"lookup_attributes":["trace_id"],"partitioning_attributes":["service"],"rehydration_max_scan_size_in_gb":null,"rehydration_tags":["team:a"]}}}`
+	for _, tc := range []struct {
+		name  string
+		extra []string
+		want  string
+	}{
+		{"nothing else given", nil, `"compression_method":"ZSTD","destination":{"type":"gcs"},"include_tags":true,"lookup_attributes":["trace_id"],"name":"New","partitioning_attributes":["service"],"query":"q","rehydration_tags":["team:a"]`},
+		{"flags win", []string{"--include-tags=false", "--compression-method", "GZIP", "--rehydration-max-scan-gb", "5", "--rehydration-tags", ""},
+			`"compression_method":"GZIP","destination":{"type":"gcs"},"include_tags":false,"lookup_attributes":["trace_id"],"name":"New","partitioning_attributes":["service"],"query":"q","rehydration_max_scan_size_in_gb":5,"rehydration_tags":[]`},
+	} {
+		ct := &captureTransport{body: stored}
+		if _, err := runCLI(t, ct, append(append(args, "--yes"), tc.extra...)...); err != nil {
+			t.Fatal(err)
+		}
+		want := `{"data":{"attributes":{` + tc.want + `},"type":"archives"}}`
+		if len(ct.reqs) != 2 || ct.reqs[0].Method != "GET" || ct.reqs[1].Method != "PUT" || strings.TrimSpace(ct.reqs[1].Body) != want {
+			t.Errorf("%s: requests = %+v\nwant GET, then PUT %s", tc.name, ct.reqs, want)
+		}
+	}
+	for name, ct := range map[string]*captureTransport{
+		"error": {status: 404, body: `{"errors":["no"]}`}, "not JSON": {body: `<html>`}, "empty": {body: `{"data":{}}`},
+	} {
+		if _, err := runCLI(t, ct, append(args, "--yes")...); err == nil || len(ct.reqs) != 1 {
+			t.Errorf("%s: want an error after the GET only, got %v, %+v", name, err, ct.reqs)
+		}
 	}
 }
