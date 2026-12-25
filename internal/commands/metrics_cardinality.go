@@ -277,7 +277,7 @@ already exists (409), falls back to a partial update with the same tags/mode
 (metric_type can't be changed once a configuration exists).
 
 Examples:
-  ddx metrics tags set http.endpoint.request --metric-type distribution --tags app,datacenter
+  ddx metrics tags set http.endpoint.request --metric-type distribution --tags app,datacenter --yes
   ddx metrics tags set http.endpoint.request --metric-type distribution --tags app --exclude-tags-mode --yes`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {

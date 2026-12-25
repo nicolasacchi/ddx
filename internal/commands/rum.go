@@ -529,8 +529,8 @@ var rumMetricsCreateCmd = &cobra.Command{
 	Long: `Create a metric based on your organization's RUM data.
 
 Examples:
-  ddx rum metrics create --id rum.sessions.web.count --event-type session --compute count
-  ddx rum metrics create --id rum.view.duration --event-type view --compute "distribution/@duration" --include-percentiles --group-by "@browser.name:browser_name"`,
+  ddx rum metrics create --id rum.sessions.web.count --event-type session --compute count --yes
+  ddx rum metrics create --id rum.view.duration --event-type view --compute "distribution/@duration" --include-percentiles --group-by "@browser.name:browser_name" --yes`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {

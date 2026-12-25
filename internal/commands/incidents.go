@@ -225,10 +225,10 @@ var incidentsUpdateCmd = &cobra.Command{
 are left untouched.
 
 Examples:
-  ddx incidents update 45 --state stable
-  ddx incidents update 45 --severity SEV-2 --summary "Re-classified after triage"
-  ddx incidents update 45 --root-cause-file ./rca.md
-  ddx incidents update 45 --state resolved --root-cause "Bad config rolled back"`,
+  ddx incidents update 45 --state stable --yes
+  ddx incidents update 45 --severity SEV-2 --summary "Re-classified after triage" --yes
+  ddx incidents update 45 --root-cause-file ./rca.md --yes
+  ddx incidents update 45 --state resolved --root-cause "Bad config rolled back" --yes`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
@@ -271,9 +271,9 @@ var incidentsResolveCmd = &cobra.Command{
 records a root cause via --root-cause or --root-cause-file.
 
 Examples:
-  ddx incidents resolve 45
-  ddx incidents resolve 45 --root-cause "Recovered after rollback"
-  ddx incidents resolve 45 --root-cause-file ./rca.md`,
+  ddx incidents resolve 45 --yes
+  ddx incidents resolve 45 --root-cause "Recovered after rollback" --yes
+  ddx incidents resolve 45 --root-cause-file ./rca.md --yes`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)

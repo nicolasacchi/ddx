@@ -151,8 +151,8 @@ turning expensive "count bot hits" queries into cheap metrics, cutting
 indexed log volume.
 
 Examples:
-  ddx logs metrics create --name logs.bot.count --query "@user_agent.type:crawler" --compute count
-  ddx logs metrics create --name logs.page.load.count --query "service:web*" --compute "distribution/@duration" --group-by "@http.status_code:status_code"`,
+  ddx logs metrics create --name logs.bot.count --query "@user_agent.type:crawler" --compute count --yes
+  ddx logs metrics create --name logs.page.load.count --query "service:web*" --compute "distribution/@duration" --group-by "@http.status_code:status_code" --yes`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {
@@ -308,7 +308,7 @@ JSON via --destination-json rather than modeled flag-by-flag.
 
 Examples:
   ddx logs archives create --name "Nginx Archive" --query "source:nginx" \
-    --destination-json '{"type":"s3","bucket":"my-bucket","integration":{"account_id":"123456789012","role_name":"my-role"}}'`,
+    --destination-json '{"type":"s3","bucket":"my-bucket","integration":{"account_id":"123456789012","role_name":"my-role"}}' --yes`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {
@@ -524,7 +524,7 @@ elasticsearch/microsoft_sentinel union) is passed as raw JSON via
 
 Examples:
   ddx logs destinations create --name "Nginx logs" --query "source:nginx" \
-    --forwarder-json '{"type":"http","endpoint":"https://example.com","auth":{"type":"basic","username":"u","password":"p"}}'`,
+    --forwarder-json '{"type":"http","endpoint":"https://example.com","auth":{"type":"basic","username":"u","password":"p"}}' --yes`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {

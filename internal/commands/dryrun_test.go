@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -70,6 +71,11 @@ func resetFlags(c *cobra.Command) {
 				def = strings.Split(s, ",")
 			}
 			_ = r.Replace(def)
+			// Replace leaves pflag's private "changed" set, and the next --flag would
+			// then add to the default instead of replacing it.
+			if changed := reflect.ValueOf(f.Value).Elem().FieldByName("changed"); changed.IsValid() {
+				*(*bool)(changed.Addr().UnsafePointer()) = false
+			}
 		} else {
 			_ = f.Value.Set(f.DefValue)
 		}

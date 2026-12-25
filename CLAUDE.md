@@ -128,7 +128,7 @@ ddx monitors list --tags "env:production" --status alert
 ddx monitors get 12345678
 ddx monitors search --query "status:alert"
 ddx monitors search --query "notification:slack-ops AND priority:p2"
-ddx monitors mute 12345678
+ddx monitors mute 12345678 --yes
 ddx monitors unmute 12345678
 ```
 
@@ -161,7 +161,7 @@ ddx metrics query --queries "sum:system.disk.used{*}" --strict-types --from 1h  
 ddx metrics list --name-filter "system.cpu"      # case-insensitive substring; * is a wildcard; alias --query; "metrics search" is the same command
 ddx metrics metadata system.cpu.user
 ddx metrics context system.cpu.user --include-assets
-ddx metrics submit --metric custom.gauge --value 42 --tags "env:prod"
+ddx metrics submit --metric custom.gauge --value 42 --tags "env:prod" --yes
 ```
 
 **API**: `POST /api/v2/query/timeseries` (query), `GET /api/v2/metrics` (list)
@@ -260,9 +260,9 @@ ddx incidents get INCIDENT_ID --timeline
 ddx incidents facets --query "state:active"
 ddx incidents create --title "Checkout errors spiking" --severity SEV-2 --yes
 ddx incidents create --title "Elevated 500s" --customer-impacted --customer-impact-scope "EU checkout" --commander <user-uuid> --yes
-ddx incidents update 45 --severity SEV-3 --summary "Re-classified after triage"
-ddx incidents update 45 --root-cause-file ./rca.md
-ddx incidents resolve 45 --root-cause "Backfill drained; self-healed"
+ddx incidents update 45 --severity SEV-3 --summary "Re-classified after triage" --yes
+ddx incidents update 45 --root-cause-file ./rca.md --yes
+ddx incidents resolve 45 --root-cause "Backfill drained; self-healed" --yes
 ```
 
 **API**: `GET /api/v2/incidents/search` (list/facets), `POST /api/v2/incidents` (create), `GET /api/v2/incidents/{uuid}` (get + public-id→UUID resolution), `PATCH /api/v2/incidents/{uuid}` (update/resolve)
@@ -640,7 +640,7 @@ ddx notebooks create --name "Title" --cells '[{"type":"markdown","data":"# Summa
 ddx notebooks create --name "Report" --cells @cells.json --type report   # cells from a file; @- reads stdin
 ddx notebooks edit 12345 --cells '[...]' --append
 ddx notebooks edit 12345 --cells @cells.json --yes                        # REPLACES all cells
-ddx notebooks delete 12345
+ddx notebooks delete 12345 --yes
 ```
 
 `--cells` (create and edit) takes inline JSON, `@path` (read from a file) or `@-` (read from stdin) — `nbReadCells` in `internal/commands/notebooks.go`.
@@ -681,7 +681,7 @@ ddx slos history SLO_ID --from 7d
 ```bash
 ddx downtimes list
 ddx downtimes get ID
-ddx downtimes cancel ID
+ddx downtimes cancel ID --yes
 ddx downtimes create --scope "env:prod" --monitor-tags "service:checkout" --message "Deploy window" --yes
 ddx downtimes create --scope "env:staging" --monitor-id 123 --start now --end 2h --yes
 ```
@@ -1040,6 +1040,7 @@ internal/
 - **Required flags** use `mustRequireFlag(cmd, "a", "b")` rather than an unchecked `cmd.MarkFlagRequired`.
 - **Lint is a blocking CI step** (`.golangci.yml`, golangci-lint v2: errcheck, govet, ineffassign, staticcheck, unused, bodyclose, misspell, unconvert, unparam). Run `make lint` before pushing; the binary must be built with a Go version >= the one in `go.mod`.
 - **New commands get a request test**: add a row to `TestCommandRequests` (`internal/commands/requests_test.go`), which runs the real cobra command against a capturing transport and pins method, path, query and body.
+- **Examples must work as written**: `TestExamplesAreComplete` (`internal/commands/examples_test.go`) runs every `ddx` line of README.md, this file and the help texts against a fake transport, and fails when one does not parse or lacks a required flag or `--yes`.
 
 ## Releasing
 
