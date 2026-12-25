@@ -195,7 +195,7 @@ ddx monitors list --status alert                     # Filter by status
 ddx monitors get 12345678                            # Single monitor
 ddx monitors search --query "status:alert"           # Rich search
 ddx monitors search --query "notification:slack-ops" # By notification channel
-ddx monitors mute 12345678                           # Mute
+ddx monitors mute 12345678 --yes                     # Mute
 ddx monitors unmute 12345678                         # Unmute
 ```
 
@@ -213,7 +213,7 @@ ddx metrics list --name-filter "system.*.idle" --limit 0                   # * i
 ddx metrics metadata system.cpu.user
 ddx metrics query --queries "avg:system.cpu.user{*}" --summary               # min/max/avg and the points; intervals without data are left out
 ddx metrics context system.cpu.user --include-assets                       # --include-tags=false: tag names without values
-ddx metrics submit --metric custom.gauge --value 42 --tags "env:prod"
+ddx metrics submit --metric custom.gauge --value 42 --tags "env:prod" --yes
 
 # Scalar queries — one aggregated number per group (Query Value/Table/Toplist widgets)
 ddx metrics scalar --queries "avg:system.cpu.user{*} by {env}" --from 1h
@@ -245,8 +245,8 @@ ddx incidents list --query "state:active severity:SEV-1"     # Filtered
 ddx incidents get INCIDENT_ID --timeline                     # With timeline
 ddx incidents facets --query "state:active"                  # Faceted counts
 ddx incidents create --title "Checkout errors spiking" --severity SEV-2 --yes
-ddx incidents update 45 --severity SEV-3 --summary "..."     # Patch fields
-ddx incidents resolve 45 --root-cause-file ./rca.md          # state=resolved, resolved=now
+ddx incidents update 45 --severity SEV-3 --summary "..." --yes  # Patch fields
+ddx incidents resolve 45 --root-cause-file ./rca.md --yes    # state=resolved, resolved=now
 ```
 
 `update` and `resolve` accept either the public id (`45`) or the UUID. When the public id is passed, ddx does a `GET /api/v2/incidents/{id}` first to resolve the UUID the PATCH endpoint requires.
@@ -433,7 +433,7 @@ ddx notebooks create --name "CPU Investigation" --cells '[{"type":"markdown","da
 ddx notebooks create --name "Report" --cells @cells.json --type report   # cells from a file (@- = stdin)
 ddx notebooks edit 12345 --cells '[...]' --append   # keeps existing cells
 ddx notebooks edit 12345 --cells '[...]' --yes      # REPLACES all cells (needs --yes)
-ddx notebooks delete 12345
+ddx notebooks delete 12345 --yes
 ```
 
 ### `hosts` — Infrastructure
@@ -459,7 +459,7 @@ ddx slos history SLO_ID --from 7d
 ```bash
 ddx downtimes list
 ddx downtimes get DOWNTIME_ID
-ddx downtimes cancel DOWNTIME_ID
+ddx downtimes cancel DOWNTIME_ID --yes
 ddx downtimes create --scope "env:prod" --monitor-tags "service:checkout" --message "Deploy window" --yes
 ddx downtimes create --scope "env:staging" --monitor-id 123 --start now --end 2h --yes
 ```
