@@ -42,7 +42,7 @@ func init() {
 	metricsCmd.AddCommand(metricsScalarCmd)
 
 	metricsScalarCmd.Flags().StringArrayVar(&tracesscalarQueriesFlag, "queries", nil, "Metric queries (e.g., \"avg:system.cpu.user{*} by {env}\")")
-	metricsScalarCmd.Flags().StringArrayVar(&tracesscalarFormulasFlag, "formulas", nil, "Formula expressions (e.g., \"query1 / query0\")")
+	metricsScalarCmd.Flags().StringArrayVar(&tracesscalarFormulasFlag, "formulas", nil, "Formula expressions (e.g., \"query1 / query0\"). A metric that does not exist can count as 0: \"query0 / query1\" is 0, without a warning, when query0 is mistyped")
 	metricsScalarCmd.Flags().StringVar(&tracesscalarReducerFlag, "reducer", "avg", "Aggregator applied to each query: avg|last|max|min|sum")
 	mustRequireFlag(metricsScalarCmd, "queries")
 }
@@ -98,6 +98,8 @@ Examples:
 		if err != nil {
 			return err
 		}
+
+		explainEmptyMetrics(c, scalarMetricsWithoutData(rows, queries, formulas))
 
 		out, err := json.Marshal(rows)
 		if err != nil {

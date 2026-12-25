@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -72,7 +73,7 @@ func init() {
 	rumRetentionFiltersCmd.AddCommand(rumRFDeleteCmd)
 
 	rumRFCreateCmd.Flags().StringVar(&rumlogsRFName, "name", "", "Retention filter name (required)")
-	rumRFCreateCmd.Flags().StringVar(&rumlogsRFEventType, "event-type", "", "RUM event type: session, view, action, error, resource, long_task, vital (required)")
+	rumRFCreateCmd.Flags().StringVar(&rumlogsRFEventType, "event-type", "", "RUM event type: session, view, action, error, resource, long_task, vital, operation, execution_context (required)")
 	rumRFCreateCmd.Flags().StringVar(&rumlogsRFQuery, "query", "", "RUM search query to filter on")
 	rumRFCreateCmd.Flags().Float64Var(&rumlogsRFSampleRate, "sample-rate", 0, "Sample rate, between 0.1 and 100 (required)")
 	rumRFCreateCmd.Flags().BoolVar(&rumlogsRFEnabled, "enabled", true, "Whether the retention filter is enabled")
@@ -81,7 +82,7 @@ func init() {
 	mustRequireFlag(rumRFCreateCmd, "sample-rate")
 
 	rumRFUpdateCmd.Flags().StringVar(&rumlogsRFName, "name", "", "Retention filter name")
-	rumRFUpdateCmd.Flags().StringVar(&rumlogsRFEventType, "event-type", "", "RUM event type: session, view, action, error, resource, long_task, vital")
+	rumRFUpdateCmd.Flags().StringVar(&rumlogsRFEventType, "event-type", "", "RUM event type: session, view, action, error, resource, long_task, vital, operation, execution_context")
 	rumRFUpdateCmd.Flags().StringVar(&rumlogsRFQuery, "query", "", "RUM search query to filter on")
 	rumRFUpdateCmd.Flags().Float64Var(&rumlogsRFSampleRate, "sample-rate", 0, "Sample rate, between 0.1 and 100")
 	rumRFUpdateCmd.Flags().BoolVar(&rumlogsRFEnabled, "enabled", true, "Whether the retention filter is enabled")
@@ -92,12 +93,12 @@ func init() {
 	rumMetricsCmd.AddCommand(rumMetricsDeleteCmd)
 
 	rumMetricsCreateCmd.Flags().StringVar(&rumlogsRMID, "id", "", "RUM-based metric name, e.g. rum.sessions.web.count (required)")
-	rumMetricsCreateCmd.Flags().StringVar(&rumlogsRMEventType, "event-type", "", "RUM event type: session, view, action, error, resource, long_task, vital (required)")
+	rumMetricsCreateCmd.Flags().StringVar(&rumlogsRMEventType, "event-type", "", "RUM event type: "+strings.Join(rumMetricEventTypes, ", ")+" (required)")
 	rumMetricsCreateCmd.Flags().StringVar(&rumlogsRMCompute, "compute", "", `Compute spec: "count" or "<aggregation_type>/<path>", e.g. "distribution/@duration" (required)`)
-	rumMetricsCreateCmd.Flags().BoolVar(&rumlogsRMIncludePercentiles, "include-percentiles", false, "Include percentile aggregations (distribution metrics only)")
+	rumMetricsCreateCmd.Flags().BoolVar(&rumlogsRMIncludePercentiles, "include-percentiles", false, "Include percentile aggregations (distribution only; off when not given)")
 	rumMetricsCreateCmd.Flags().StringVar(&rumlogsRMQuery, "query", "", "RUM search query filter")
 	rumMetricsCreateCmd.Flags().StringSliceVar(&rumlogsRMGroupBy, "group-by", nil, `Group-by rule(s) "path[:tag_name]", repeatable`)
-	rumMetricsCreateCmd.Flags().StringVar(&rumlogsRMUniquenessWhen, "uniqueness-when", "", "When to count updatable events: match or end (session/view event types only)")
+	rumMetricsCreateCmd.Flags().StringVar(&rumlogsRMUniquenessWhen, "uniqueness-when", "", "When to count a session or view, which is updated over time: match (first seen) or end (complete). Required for these two event types, refused for others")
 	mustRequireFlag(rumMetricsCreateCmd, "id")
 	mustRequireFlag(rumMetricsCreateCmd, "event-type")
 	mustRequireFlag(rumMetricsCreateCmd, "compute")
@@ -529,9 +530,16 @@ var rumMetricsCreateCmd = &cobra.Command{
 	Long: `Create a metric based on your organization's RUM data.
 
 Examples:
-  ddx rum metrics create --id rum.sessions.web.count --event-type session --compute count --yes
-  ddx rum metrics create --id rum.view.duration --event-type view --compute "distribution/@duration" --include-percentiles --group-by "@browser.name:browser_name" --yes`,
+  ddx rum metrics create --id rum.sessions.web.count --event-type session --compute count --uniqueness-when match --yes
+  ddx rum metrics create --id rum.view.duration --event-type view --compute "distribution/@duration" --uniqueness-when end --include-percentiles --group-by "@browser.name:browser_name" --yes`,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		aggType, path, err := rumlogsParseCompute(rumlogsRMCompute)
+		if err != nil {
+			return err
+		}
+		if err := checkRumMetric(rumlogsRMEventType, aggType, path, cmd.Flags().Changed("include-percentiles"), rumlogsRMUniquenessWhen); err != nil {
+			return err
+		}
 		c, err := getClient(cmd)
 		if err != nil {
 			return err
@@ -544,11 +552,6 @@ Examples:
 			return err
 		}
 
-		aggType, path, err := rumlogsParseCompute(rumlogsRMCompute)
-		if err != nil {
-			return err
-		}
-
 		f := rumlogsRumMetricFields{
 			ID:                    rumlogsRMID,
 			EventType:             rumlogsRMEventType,
@@ -556,12 +559,12 @@ Examples:
 			Path:                  path,
 			PathSet:               path != "",
 			IncludePercentiles:    rumlogsRMIncludePercentiles,
-			IncludePercentilesSet: cmd.Flags().Changed("include-percentiles"),
+			IncludePercentilesSet: aggType == "distribution", // required there
 			Query:                 rumlogsRMQuery,
 			QuerySet:              cmd.Flags().Changed("query"),
 			GroupBy:               rumlogsParseGroupBy(rumlogsRMGroupBy),
 			UniquenessWhen:        rumlogsRMUniquenessWhen,
-			UniquenessSet:         cmd.Flags().Changed("uniqueness-when"),
+			UniquenessSet:         rumlogsRMUniquenessWhen != "",
 		}
 		body := rumlogsRumMetricCreateBody(f)
 
@@ -597,6 +600,31 @@ var rumMetricsDeleteCmd = &cobra.Command{
 		}
 		return nil
 	},
+}
+
+// rumMetricEventTypes are the values of the API's RUMMetricEventType.
+var rumMetricEventTypes = []string{"session", "view", "action", "error", "resource", "long_task", "vital"}
+
+// checkRumMetric applies the API's rules about which attributes go together.
+func checkRumMetric(eventType, aggType, path string, percentilesSet bool, uniqueness string) error {
+	counted := eventType == "session" || eventType == "view"
+	switch {
+	case !slices.Contains(rumMetricEventTypes, eventType):
+		return validationError(fmt.Sprintf("invalid --event-type %q", eventType), "use one of "+strings.Join(rumMetricEventTypes, ", "))
+	case aggType != "count" && aggType != "distribution":
+		return validationError(fmt.Sprintf("invalid --compute aggregation %q", aggType), "use count or distribution/<path>")
+	case aggType == "count" && path != "":
+		return validationError("--compute count takes no path", "")
+	case aggType == "distribution" && path == "":
+		return validationError("--compute distribution needs a path", "use distribution/@duration, for example")
+	case aggType == "count" && percentilesSet:
+		return validationError("--include-percentiles is for --compute distribution/<path> only", "")
+	case counted && uniqueness != "match" && uniqueness != "end":
+		return validationError(fmt.Sprintf("--event-type %s needs --uniqueness-when match or end", eventType), "match counts it when it is first seen, end when it is complete")
+	case !counted && uniqueness != "":
+		return validationError("--uniqueness-when is for the event types session and view only", "")
+	}
+	return nil
 }
 
 // rumlogsRumMetricFields carries the flag values for a RUM-based metric

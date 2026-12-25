@@ -58,8 +58,9 @@ func metricsListWindowSeconds() (int64, error) {
 // the number of matches. It follows
 // meta.pagination.next_cursor to the end when a name filter is set or limit is
 // 0, so the filter sees every metric before the limit cuts the list; otherwise
-// it stops as soon as limit metrics are in.
-func fetchMetricsList(c *client.Client, nameFilter, tagFilter string, window int64, limit int) (json.RawMessage, int, error) {
+// it stops as soon as limit metrics are in, and more says that others were left
+// out (their number is then unknown).
+func fetchMetricsList(c *client.Client, nameFilter, tagFilter string, window int64, limit int) (list json.RawMessage, total int, more bool, err error) {
 	wantAll := nameFilter != "" || limit == 0
 	pageSize := metricsListPageSize
 	if !wantAll && limit < pageSize {
@@ -70,7 +71,7 @@ func fetchMetricsList(c *client.Client, nameFilter, tagFilter string, window int
 	cursor := ""
 	for page := 0; ; page++ {
 		if page == metricsListMaxPages {
-			return nil, 0, fmt.Errorf("metrics list: stopped after %d pages of %d metrics; narrow the list with --tag-filter", metricsListMaxPages, pageSize)
+			return nil, 0, false, fmt.Errorf("metrics list: stopped after %d pages of %d metrics; narrow the list with --tag-filter", metricsListMaxPages, pageSize)
 		}
 		params := url.Values{}
 		if tagFilter != "" {
@@ -83,7 +84,7 @@ func fetchMetricsList(c *client.Client, nameFilter, tagFilter string, window int
 		}
 		raw, err := c.Get(context.Background(), "api/v2/metrics", params)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, false, err
 		}
 		var resp struct {
 			Data []json.RawMessage `json:"data"`
@@ -94,14 +95,14 @@ func fetchMetricsList(c *client.Client, nameFilter, tagFilter string, window int
 			} `json:"meta"`
 		}
 		if err := json.Unmarshal(raw, &resp); err != nil {
-			return nil, 0, fmt.Errorf("parse metrics list: %w", err)
+			return nil, 0, false, fmt.Errorf("parse metrics list: %w", err)
 		}
 		for _, item := range resp.Data {
 			var m struct {
 				ID string `json:"id"`
 			}
 			if err := json.Unmarshal(item, &m); err != nil {
-				return nil, 0, fmt.Errorf("parse metrics list: %w", err)
+				return nil, 0, false, fmt.Errorf("parse metrics list: %w", err)
 			}
 			if matchesMetricName(m.ID, nameFilter) {
 				matched = append(matched, item)
@@ -113,12 +114,13 @@ func fetchMetricsList(c *client.Client, nameFilter, tagFilter string, window int
 		}
 	}
 
-	total := len(matched)
+	total = len(matched)
+	more = cursor != "" || (limit > 0 && total > limit)
 	if limit > 0 && total > limit {
 		matched = matched[:limit]
 	}
 	out, err := json.Marshal(matched)
-	return out, total, err
+	return out, total, more, err
 }
 
 // matchesMetricName reports whether name matches filter, ignoring case. A

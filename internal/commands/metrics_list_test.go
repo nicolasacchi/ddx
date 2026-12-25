@@ -90,6 +90,39 @@ func TestMetricsListNameFilter(t *testing.T) {
 	}
 }
 
+// A list cut at --limit must say so: 50 names read as the complete list.
+func TestMetricsListSaysThatMoreExist(t *testing.T) {
+	page := func(n int, cursor string) string {
+		return `{"data":` + numbered(n, `{"id":"app.m%d"}`) + `,"meta":{"pagination":{"next_cursor":` + cursor + `}}}`
+	}
+	const more, matches = "more exist; raise --limit (0 = all) or use --name-filter", "matches; raise --limit"
+	for _, tc := range []struct {
+		name, body string
+		args       []string
+		want       string // "" = no note
+	}{
+		{"next page", page(50, `"p2"`), nil, "metrics: showing 50, " + more},
+		{"next page, explicit limit", page(2, `"p2"`), []string{"--limit", "2"}, "metrics: showing 2, " + more},
+		{"more rows than asked", page(3, `null`), []string{"--limit", "2"}, "metrics: showing 2, " + more},
+		{"the last page ends at the limit", page(50, `null`), nil, ""},
+		{"short list", page(3, `null`), nil, ""},
+		{"quiet", page(50, `"p2"`), []string{"-q"}, ""},
+		{"every metric", page(3, `null`), []string{"--limit", "0"}, ""},
+		{"name filter", page(3, `null`), []string{"--name-filter", "app", "--limit", "2"}, "metrics: showing 2 of 3 " + matches},
+		{"name filter, all shown", page(2, `null`), []string{"--name-filter", "app", "--limit", "2"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, stderr, err := runCLIStreams(t, &captureTransport{body: tc.body}, append([]string{"metrics", "list"}, tc.args...)...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" && strings.Contains(stderr, "showing") || !strings.Contains(stderr, tc.want) {
+				t.Errorf("stderr = %q, want %q", stderr, tc.want)
+			}
+		})
+	}
+}
+
 // The API counts one hour when it gets no window, and hides the metrics that
 // report less often. Every page must ask for the same window.
 func TestMetricsListWindow(t *testing.T) {

@@ -96,7 +96,7 @@ ddx logs destinations create --name "Nginx logs" --query "source:nginx" \
   --forwarder-json '{"type":"http","endpoint":"https://example.com","auth":{"type":"basic","username":"u","password":"p"}}' --yes
 ```
 
-**API**: `GET/POST/DELETE /api/v2/logs/config/metrics` (metrics), `GET/POST/PUT/DELETE /api/v2/logs/config/archives` (archives), `GET/POST/PUT/DELETE /api/v2/logs/config/custom-destinations` (destinations)
+**API**: `GET/POST/DELETE /api/v2/logs/config/metrics` (metrics), `GET/POST/PUT/DELETE /api/v2/logs/config/archives` (archives), `GET/POST/PUT/DELETE /api/v2/logs/config/custom-destinations` (destinations). `archives update` is a full PUT: it reads the archive first and sends back what was not given (`keepArchiveAttributes`), without which `lookup_attributes` and `partitioning_attributes` could be lost.
 
 | Command | Flag | Default | Description |
 |---------|------|---------|-------------|
@@ -180,9 +180,9 @@ ddx metrics submit --metric custom.gauge --value 42 --tags "env:prod" --yes
 
 `sum:` applied to a gauge performs a sum temporal rollup and inflates results — a mistake worth flagging. By default `metrics query` prints `warning: <query>: sum: on a gauge applies a sum temporal rollup and inflates results - use avg:/max:, or as_count() on counters` to stderr and proceeds; `--strict-types` turns that into a hard error instead.
 
-**Empty results** (`explainEmptyMetrics` in `internal/commands/metrics_empty.go`): the timeseries API answers the same for a metric that does not exist and for one without data. For each query (or, with `--formulas`, each formula and the queries it refers to) that comes back without a single value, `metrics query` looks up the metric in `GET /api/v1/metrics/{name}` and says on stderr which it is: `warning: Datadog has no metric named "x"` (404, printed also with `--quiet`) or `note: no data for "x": the metric exists` (hidden by `--quiet`). stdout and the exit code do not change. At most 10 lookups, 5 seconds in total; a lookup that fails says nothing. Not done with `--cloud-cost`, nor when there is data: the API counts a missing metric inside `query0 + query1` as nothing and returns `query0`, without a sign of it.
+**Empty results** (`explainEmptyMetrics` in `internal/commands/metrics_empty.go`): the timeseries API answers the same for a metric that does not exist and for one without data. For each query (or, with `--formulas`, each formula and the queries it refers to) that comes back without a single value, `metrics query` and `metrics scalar` look up the metric in `GET /api/v1/metrics/{name}` and say on stderr which it is: `warning: Datadog has no metric named "x"` (404, printed also with `--quiet`) or `note: no data for "x": the metric exists` (hidden by `--quiet`). stdout and the exit code do not change. At most 10 lookups, 5 seconds in total; a lookup that fails says nothing. Not done with `--cloud-cost`, nor when there is data: the API counts a missing metric inside `query0 + query1` as nothing and returns `query0`, and `query0 / query1` is 0 when `query0` does not exist, without a sign of it.
 
-**metrics list** (`internal/commands/metrics_list.go`): `--name-filter` matches names client-side over the complete list — `page[size]=10000`, following `meta.pagination.next_cursor` — and `--limit` cuts the matches afterwards (stderr note with the total, hidden by `--quiet`). `--limit 0` returns every metric. Every page sends `window[seconds]` (`metricsListWindowSeconds`): 86400 by default, because the API's own default of one hour leaves out metrics that arrive later or less often, such as those of cloud integrations; with `--from`, the time since then. More than the API's maximum of 60 days, or a `--from` not in the past, exits 3. The window always ends now: a `--to` in the past prints a warning and is ignored. The window and `filter[tags]` apply together.
+**metrics list** (`internal/commands/metrics_list.go`): `--name-filter` matches names client-side over the complete list — `page[size]=10000`, following `meta.pagination.next_cursor` — and `--limit` cuts the matches afterwards (stderr note with the total, hidden by `--quiet`). Without a name filter the list stops at `--limit`; when the API has a next page the note says `showing N, more exist` without a total, which is unknown. `--limit 0` returns every metric. Every page sends `window[seconds]` (`metricsListWindowSeconds`): 86400 by default, because the API's own default of one hour leaves out metrics that arrive later or less often, such as those of cloud integrations; with `--from`, the time since then. More than the API's maximum of 60 days, or a `--from` not in the past, exits 3. The window always ends now: a `--to` in the past prints a warning and is ignored. The window and `filter[tags]` apply together.
 
 **metrics submit** posts one gauge point to the v2 intake (`POST /api/v2/series`): `{"series":[{"metric":..,"type":3,"points":[{"timestamp":<now, POSIX seconds>,"value":..}],"tags":[..]}]}` (`metricsSubmitBody`). v2 points are objects with an explicit timestamp — the v1 `[[ts, value]]` tuples and "0 means now" do not apply, and the API drops points older than an hour.
 
@@ -425,7 +425,7 @@ ddx rum retention-filters delete FILTER_ID --app APP_ID --yes
 |------|---------|-------------|
 | `--app` | — | RUM application ID (required, global to the subcommand group) |
 | `--name` | — | Retention filter name (required on create) |
-| `--event-type` | — | `session`, `view`, `action`, `error`, `resource`, `long_task`, `vital` (required on create) |
+| `--event-type` | — | `session`, `view`, `action`, `error`, `resource`, `long_task`, `vital`, `operation`, `execution_context` (required on create) |
 | `--sample-rate` | — | Between 0.1 and 100 (required on create) |
 | `--query` | — | RUM search query to filter on |
 | `--enabled` | true | Whether the filter is enabled |
@@ -434,8 +434,8 @@ ddx rum retention-filters delete FILTER_ID --app APP_ID --yes
 
 ```bash
 ddx rum metrics list
-ddx rum metrics create --id rum.sessions.web.count --event-type session --compute count --yes
-ddx rum metrics create --id rum.view.duration --event-type view --compute "distribution/@duration" \
+ddx rum metrics create --id rum.sessions.web.count --event-type session --compute count --uniqueness-when match --yes
+ddx rum metrics create --id rum.view.duration --event-type view --compute "distribution/@duration" --uniqueness-when end \
   --include-percentiles --group-by "@browser.name:browser_name" --yes
 ddx rum metrics delete rum.sessions.web.count --yes
 ```
@@ -445,12 +445,12 @@ ddx rum metrics delete rum.sessions.web.count --yes
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--id` | — | RUM-based metric name, e.g. `rum.sessions.web.count` (required) |
-| `--event-type` | — | Same enum as retention-filters (required) |
+| `--event-type` | — | As retention-filters, without `operation` and `execution_context` (required) |
 | `--compute` | — | `"count"` or `"<aggregation_type>/<path>"`, e.g. `"distribution/@duration"` (required) |
 | `--group-by` | — | Group-by rule(s) `"path[:tag_name]"`, repeatable |
-| `--include-percentiles` | false | Distribution metrics only |
+| `--include-percentiles` | false | Distribution only; always sent for it, as the API requires, and refused for `count` |
 | `--query` | — | RUM search query filter |
-| `--uniqueness-when` | — | `match` or `end` — when to count updatable events (session/view only) |
+| `--uniqueness-when` | — | `match` or `end` — when to count updatable events: required for session and view, refused for the others |
 
 `retention-filters create`/`update`/`delete` and `metrics create`/`delete` are write-gated.
 
@@ -499,15 +499,20 @@ Alias `product-analytics`. The **unsampled** event store (15-month retention, ra
 ddx traces search --query "service:web status:error" --from 1h
 ddx traces search --query "service:web" --from 15m --custom-attrs "http.*,peer.hostname"   # keep only matching attributes.custom dotted paths (* = any run)
 ddx traces get TRACE_ID
+ddx traces get TRACE_ID --service-entry-only
+ddx traces get TRACE_ID --include-path service:web
+ddx traces get TRACE_ID --include-path @http.method:GET
 ddx traces list --service web --from 1h
 ddx traces waterfall TRACE_ID
 ddx traces waterfall TRACE_ID --json
 ddx traces waterfall TRACE_ID --limit 20
 ```
 
-**API**: `POST /api/v2/spans/events/search` (search/list), `GetTraceByID` (waterfall — fetches every span in the trace, no separate list call)
+**API**: `POST /api/v2/spans/events/search` (search/list), `POST /api/v2/spans/analytics/aggregate` and `GetTraceByID` (`get --service-entry-only`), `GetTraceByID` (waterfall — one call, no separate list call)
 
-**waterfall**: reconstructs the parent/child span tree client-side. Default TTY output is indented text — one line per span with service, resource (operation name), and duration in ms, marked `[ERROR]` on error spans. `--json` (or piping) instead returns a nested tree: `{"span": {...}, "children": [...]}`. Orphan spans (parent not present in the trace) and true trace-roots both attach under a synthetic root, so nothing is dropped even on a partial/re-parented response. `--limit` caps rendered spans (pre-order, root's children first); truncation is noted on stderr (hidden by `--quiet`) — Datadog itself can truncate the raw trace payload server-side (`is_truncated`), which is always reported. This command is now **native** — it no longer requires the Datadog MCP server for full trace waterfall views.
+**get**: the span search over the last 48 hours, one page of 200 spans; a full page with a cursor prints a warning, because more spans may exist. `--service-entry-only` (`traceServiceCounts`) counts by service with the aggregation endpoint, which sees indexed spans only (rounded on traces of more than about 100,000 spans), and with `GetTraceByID`, and prints the one with more spans; each covers for the other when it fails, with a warning. Never take `GetTraceByID` as complete: it can leave out thousands of spans of a large trace with `is_truncated` false, and takes minutes on the largest, so it is not asked above `traceEndpointMax` indexed spans. `--include-path key:value` needs the attributes of the search spans, so it reads up to 4 pages of 5,000 (`searchTraceSpans`), then filters (`spanAttribute`): the key is a field of the span, or else a dotted path under `attributes.custom` (only that with a leading `@`), and numbers and booleans are compared as text. A note on stderr says when spans were read and none matched. Anything but `key:value` exits 3.
+
+**waterfall**: reconstructs the parent/child span tree client-side. Default TTY output is indented text — one line per span with service, resource (operation name), and duration in ms, marked `[ERROR]` on error spans. `--json` (or piping) instead returns a nested tree: `{"span": {...}, "children": [...]}`. Orphan spans (parent not present in the trace) and true trace-roots both attach under a synthetic root, so nothing is dropped even on a partial/re-parented response. `--limit` caps rendered spans (pre-order, root's children first); truncation is noted on stderr (hidden by `--quiet`) — Datadog itself can truncate the raw trace payload server-side (`is_truncated`), which is always reported, or leave spans out without a sign. This command is now **native** — it no longer requires the Datadog MCP server for full trace waterfall views.
 
 ### apm
 
@@ -647,7 +652,9 @@ ddx notebooks delete 12345 --yes
 
 **API**: `GET/POST/PUT/DELETE /api/v1/notebooks`
 
-Cell types: `markdown` (text), `metric` (timeseries graph), `logs` (log stream)
+Cell types of `create` (`notebookCells`): `markdown` (text), `metric` (timeseries graph), `logs` (timeseries of the log count). An unknown type or key, or a title on markdown, exits 3: a cell is never dropped. `--time-span` is checked against the API's list.
+
+`edit` is a PUT that requires `name`, `cells` and `time`: `notebookUpdate` reads the notebook in both modes and sends back name, time, status, metadata and template_variables. If the read fails nothing is sent. `tags` and `dropdown_templates` are not in the PUT schema: a warning prints their old values when they are gone from the answer.
 
 ### hosts
 

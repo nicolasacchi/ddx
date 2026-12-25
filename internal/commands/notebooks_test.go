@@ -3,10 +3,14 @@ package commands
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nicolasacchi/ddx/internal/client"
 )
 
 func TestMergeNotebookCells(t *testing.T) {
@@ -184,19 +188,22 @@ func TestNotebooksCellsFromFileEndToEnd(t *testing.T) {
 		}
 	})
 	t.Run("edit replace", func(t *testing.T) {
-		ct := &captureTransport{}
+		ct := &captureTransport{body: storedNotebook}
 		if _, err := runCLI(t, ct, "notebooks", "edit", "7", "--cells", "@"+raw, "--yes"); err != nil {
 			t.Fatal(err)
 		}
-		if len(ct.reqs) != 1 || ct.reqs[0].Method != "PUT" || ct.reqs[0].Path != "/api/v1/notebooks/7" {
-			t.Fatalf("want one PUT /api/v1/notebooks/7, got %+v", ct.reqs)
+		if len(ct.reqs) != 2 || ct.reqs[0].Method != "GET" || ct.reqs[1].Method != "PUT" || ct.reqs[1].Path != "/api/v1/notebooks/7" {
+			t.Fatalf("want GET then PUT /api/v1/notebooks/7, got %+v", ct.reqs)
 		}
-		if !strings.Contains(ct.reqs[0].Body, `"text":"raw cell"`) {
-			t.Fatalf("cells from the file are missing from the body: %s", ct.reqs[0].Body)
+		want := `{"data":{"attributes":{` +
+			`"cells":[{"type":"notebook_cells","attributes":{"definition":{"type":"markdown","text":"raw cell"}}}],` +
+			storedKept + `},"type":"notebooks"}}`
+		if got := strings.TrimSpace(ct.reqs[1].Body); got != want {
+			t.Fatalf("body = %s\nwant   %s", got, want)
 		}
 	})
 	t.Run("edit append merges with existing cells", func(t *testing.T) {
-		ct := &captureTransport{body: `{"data":{"attributes":{"cells":[{"id":"old","type":"notebook_cells"}]}}}`}
+		ct := &captureTransport{body: storedNotebook}
 		if _, err := runCLI(t, ct, "notebooks", "edit", "7", "--cells", "@"+raw, "--append"); err != nil {
 			t.Fatal(err)
 		}
@@ -205,6 +212,9 @@ func TestNotebooksCellsFromFileEndToEnd(t *testing.T) {
 		}
 		if !strings.Contains(ct.reqs[1].Body, `"id":"old"`) || !strings.Contains(ct.reqs[1].Body, `"text":"raw cell"`) {
 			t.Fatalf("append must keep the old cell and add the new one: %s", ct.reqs[1].Body)
+		}
+		if !strings.Contains(ct.reqs[1].Body, storedKept) {
+			t.Fatalf("append must send the other attributes back: %s", ct.reqs[1].Body)
 		}
 	})
 	t.Run("missing file sends nothing", func(t *testing.T) {
@@ -217,4 +227,82 @@ func TestNotebooksCellsFromFileEndToEnd(t *testing.T) {
 			t.Fatalf("request sent despite unreadable --cells file: %+v", ct.reqs)
 		}
 	})
+}
+
+// storedKept are the attributes of storedNotebook that an edit must send back,
+// in the order of a JSON-encoded map after "cells".
+const (
+	storedKept     = `"metadata":{"type":"report","take_snapshots":false},"name":"Old name","status":"published","template_variables":[{"name":"env"}],"time":{"start":"2026-01-01T00:00:00+00:00","end":"2026-01-02T00:00:00+00:00","live":false}`
+	storedNotebook = `{"data":{"id":7,"type":"notebooks","attributes":{"cells":[{"id":"old","type":"notebook_cells"}],"tags":["team:a"],"author":{"name":"x"},"modified":"2026-01-01",` + storedKept + `}}}`
+)
+
+func TestNotebooksEditStopsWhenTheNotebookCannotBeRead(t *testing.T) {
+	for name, ct := range map[string]*captureTransport{
+		"error":         {status: 403, body: `{"errors":["no"]}`},
+		"not JSON":      {body: `<html>`},
+		"no attributes": {body: `{"data":{}}`},
+		"no name":       {body: `{"data":{"attributes":{"cells":[],"time":{"live_span":"1h"}}}}`},
+		"no time":       {body: `{"data":{"attributes":{"cells":[],"name":"n"}}}`},
+	} {
+		for _, mode := range []string{"--yes", "--append"} {
+			ct.reqs = nil
+			_, err := runCLI(t, ct, "notebooks", "edit", "7", "--cells", "[]", mode)
+			if err == nil || len(ct.reqs) != 1 || ct.reqs[0].Method != "GET" {
+				t.Errorf("%s %s: want an error after the GET only, got %v, %+v", name, mode, err, ct.reqs)
+			}
+		}
+	}
+	for _, cells := range []string{"null", `{"a":1}`, `"x"`} {
+		ct := &captureTransport{body: storedNotebook}
+		if _, err := runCLI(t, ct, "notebooks", "edit", "7", "--cells", cells, "--yes"); err == nil || len(ct.reqs) != 0 {
+			t.Errorf("--cells %s: want an error and no request, got %v, %+v", cells, err, ct.reqs)
+		}
+	}
+}
+
+func TestNotebooksEditWarnsAboutLostTags(t *testing.T) {
+	for after, warned := range map[string]bool{`["team:a"]`: false, `[]`: true} {
+		ct := &captureTransport{respond: func(r *http.Request) (int, string) {
+			if r.Method == "GET" {
+				return 200, storedNotebook
+			}
+			return 200, `{"data":{"attributes":{"tags":` + after + `}}}`
+		}}
+		out, err := runCLI(t, ct, "notebooks", "edit", "7", "--cells", "[]", "--append")
+		if err != nil || strings.Contains(out, `had tags ["team:a"] before`) != warned {
+			t.Errorf("tags %s: %v, %q, want warning: %v", after, err, out, warned)
+		}
+	}
+}
+
+func TestNotebooksCreateCells(t *testing.T) {
+	cells := `[{"type":"markdown","data":"# T"},{"type":"metric","data":"avg:a{*}","title":"CPU"},{"type":"logs","data":"service:web","title":"Errors"}]`
+	ct := &captureTransport{}
+	if _, err := runCLI(t, ct, "notebooks", "create", "--name", "n", "--cells", cells, "--time-span", "4h"); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"data":{"attributes":{"cells":[` +
+		`{"attributes":{"definition":{"text":"# T","type":"markdown"}},"type":"notebook_cells"},` +
+		`{"attributes":{"definition":{"requests":[{"display_type":"line","q":"avg:a{*}"}],"title":"CPU","type":"timeseries"},"graph_size":"m"},"type":"notebook_cells"},` +
+		`{"attributes":{"definition":{"requests":[{"formulas":[{"formula":"query0"}],"queries":[{"compute":{"aggregation":"count"},"data_source":"logs","name":"query0","search":{"query":"service:web"}}],"response_format":"timeseries"}],"title":"Errors","type":"timeseries"}},"type":"notebook_cells"}` +
+		`],"metadata":{"type":"investigation"},"name":"n","status":"published","time":{"live_span":"4h"}},"type":"notebooks"}}`
+	if len(ct.reqs) != 1 || strings.TrimSpace(ct.reqs[0].Body) != want {
+		t.Fatalf("requests = %+v\nwant body %s", ct.reqs, want)
+	}
+	for _, args := range [][]string{
+		{"--cells", `[{"type":"markdown","data":"a"},{"type":"table","data":"b"}]`},
+		{"--cells", `[{"data":"b"}]`},
+		{"--cells", `[{"type":"logs","query":"b"}]`},
+		{"--cells", `[{"type":"logs"}]`},
+		{"--cells", `[{"type":"metric","data":"b","title":3}]`},
+		{"--cells", `[{"type":"markdown","data":"a","title":"b"}]`},
+		{"--cells", `[]`, "--time-span", "3h"},
+	} {
+		ct := &captureTransport{}
+		_, err := runCLI(t, ct, append([]string{"notebooks", "create", "--name", "n"}, args...)...)
+		var apiErr *client.APIError
+		if !errors.As(err, &apiErr) || apiErr.ExitCode() != 3 || len(ct.reqs) != 0 {
+			t.Errorf("%v: want exit 3 and no request, got %v, %+v", args, err, ct.reqs)
+		}
+	}
 }

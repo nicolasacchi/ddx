@@ -245,7 +245,7 @@ func (nt *notebookTransport) RoundTrip(r *http.Request) (*http.Response, error) 
 	nt.mu.Lock()
 	nt.reqs = append(nt.reqs, r.Method+" "+r.URL.Path)
 	nt.mu.Unlock()
-	body := `{"data":{"id":7,"type":"notebooks","attributes":{"cells":[{"type":"notebook_cells","attributes":{"definition":{"type":"markdown","text":"old"}}}]}}}`
+	body := `{"data":{"id":7,"type":"notebooks","attributes":{"name":"n","time":{"live_span":"1h"},"cells":[{"type":"notebook_cells","attributes":{"definition":{"type":"markdown","text":"old"}}}]}}}`
 	return &http.Response{
 		StatusCode: 200,
 		Header:     http.Header{"Content-Type": []string{"application/json"}},

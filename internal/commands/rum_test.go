@@ -1,8 +1,12 @@
 package commands
 
 import (
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/nicolasacchi/ddx/internal/client"
 )
 
 func TestRumlogsBuildAggregateBody(t *testing.T) {
@@ -356,5 +360,48 @@ func TestRumlogsParseGroupBy(t *testing.T) {
 				t.Fatalf("got %#v, want %#v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestRumMetricsCreateRules(t *testing.T) {
+	for _, tc := range []struct {
+		args string
+		want string // attributes in the body, "" = exit 3 and no request
+	}{
+		{"session count --uniqueness-when match", `{"compute":{"aggregation_type":"count"},"event_type":"session","uniqueness":{"when":"match"}}`},
+		{"view distribution/@duration --uniqueness-when end", `{"compute":{"aggregation_type":"distribution","include_percentiles":false,"path":"@duration"},"event_type":"view","uniqueness":{"when":"end"}}`},
+		{"action distribution/@duration --include-percentiles", `{"compute":{"aggregation_type":"distribution","include_percentiles":true,"path":"@duration"},"event_type":"action"}`},
+		{"error count", `{"compute":{"aggregation_type":"count"},"event_type":"error"}`},
+		{"session count", ""},
+		{"view count --uniqueness-when sometimes", ""},
+		{"error count --uniqueness-when match", ""},
+		{"error count --include-percentiles", ""},
+		{"error count/@duration", ""},
+		{"error distribution", ""},
+		{"error avg/@duration", ""},
+		{"operation count", ""},
+	} {
+		words := strings.Fields(tc.args)
+		args := append([]string{"rum", "metrics", "create", "--id", "m", "--event-type", words[0], "--compute", words[1]}, words[2:]...)
+		for _, mode := range []string{"--yes", "--dry-run"} {
+			ct := &captureTransport{}
+			_, err := runCLI(t, ct, append(args, mode)...)
+			if tc.want == "" {
+				var apiErr *client.APIError
+				if !errors.As(err, &apiErr) || apiErr.ExitCode() != 3 || len(ct.reqs) != 0 {
+					t.Errorf("%s %s: want exit 3 and no request, got %v, %+v", tc.args, mode, err, ct.reqs)
+				}
+				continue
+			}
+			if err != nil {
+				t.Errorf("%s %s: %v", tc.args, mode, err)
+			} else if mode == "--dry-run" {
+				if len(ct.reqs) != 0 {
+					t.Errorf("%s: sent under --dry-run: %+v", tc.args, ct.reqs)
+				}
+			} else if want := `{"data":{"attributes":` + tc.want + `,"id":"m","type":"rum_metrics"}}`; len(ct.reqs) != 1 || strings.TrimSpace(ct.reqs[0].Body) != want {
+				t.Errorf("%s: requests = %+v, want body %s", tc.args, ct.reqs, want)
+			}
+		}
 	}
 }

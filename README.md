@@ -182,6 +182,8 @@ ddx logs metrics create --name logs.bot.count --query "@user_agent.type:crawler"
 ddx logs archives list
 ddx logs archives create --name "Nginx Archive" --query "source:nginx" \
   --destination-json '{"type":"s3","bucket":"my-bucket","integration":{"account_id":"123456789012","role_name":"my-role"}}' --yes
+ddx logs archives update ARCHIVE_ID --name "Nginx Archive" --query "source:nginx env:prod" \
+  --destination-json '{"type":"s3","bucket":"my-bucket","integration":{"account_id":"123456789012","role_name":"my-role"}}' --yes   # attributes not given are kept
 ddx logs destinations list
 ddx logs destinations create --name "Nginx logs" --query "source:nginx" \
   --forwarder-json '{"type":"http","endpoint":"https://example.com","auth":{"type":"basic","username":"u","password":"p"}}' --yes
@@ -232,9 +234,9 @@ ddx metrics tag-rules create --name my-rule --metric-name-matches "dd.test.*" --
 
 `--queries`/`--formulas` are repeatable flags (`--queries "avg:a{*}" --queries "avg:b{*}"`); a single value may also comma-join multiple queries — the split happens outside `{}`/`()`/quotes, so `avg:a{x:1,y:2},avg:b{*}` still works as one `--queries` value. `metrics query --query` is an alias of `--queries`.
 
-When a query comes back empty, `metrics query` looks up the metric and says on stderr whether it does not exist (`warning: Datadog has no metric named "x"`, also with `-q`) or exists without data in that window. The output and the exit code stay the same.
+When a query comes back empty, `metrics query` and `metrics scalar` look up the metric and say on stderr whether it does not exist (`warning: Datadog has no metric named "x"`, also with `-q`) or exists without data in that window. The output and the exit code stay the same. A formula that has a value gets no such note, and Datadog can count a metric that does not exist as 0 there: `query0 / query1` is 0 when `query0` is mistyped.
 
-`metrics list --name-filter` (alias `--query`) reads the complete list, following the API's cursor, and applies `--limit` to the matches. The list has the metrics that reported in the last 24 hours; `--from` (at most 60 days ago) changes that, and it always runs until now.
+`metrics list --name-filter` (alias `--query`) reads the complete list, following the API's cursor, and applies `--limit` to the matches. Without a name filter it stops at `--limit` and says on stderr that more exist. The list has the metrics that reported in the last 24 hours; `--from` (at most 60 days ago) changes that, and it always runs until now.
 
 ### `incidents` — Incident Management
 
@@ -286,9 +288,9 @@ ddx rum aggregate --query "@type:error" --group-by "@session.type,@browser.name"
 ddx rum retention-filters list --app APP_ID
 ddx rum retention-filters create --app APP_ID --name "Errors only" --event-type error --sample-rate 100 --yes
 
-# RUM-based metrics (api/v2/rum/config/metrics)
+# RUM-based metrics (api/v2/rum/config/metrics); session and view need --uniqueness-when match or end
 ddx rum metrics list
-ddx rum metrics create --id rum.sessions.web.count --event-type session --compute count --yes
+ddx rum metrics create --id rum.sessions.web.count --event-type session --compute count --uniqueness-when match --yes
 ```
 
 ### `pa` — Product Analytics (unsampled events)
@@ -315,14 +317,17 @@ ddx pa timeseries --query "@type:view" --compute "cardinality(@session.id)" --in
 ```bash
 ddx traces search --query "service:web status:error" --from 1h
 ddx traces search --query "service:web" --from 15m --custom-attrs "http.*,peer.hostname"   # keep only matching attributes.custom paths
-ddx traces get TRACE_ID
+ddx traces get TRACE_ID                                              # the 200 newest spans, with a warning when there may be more
+ddx traces get TRACE_ID --service-entry-only                         # services and their number of indexed spans, counted by Datadog
+ddx traces get TRACE_ID --include-path service:web                   # spans with this value, among the 20,000 newest
+ddx traces get TRACE_ID --include-path @http.method:GET              # the same for a custom attribute (dotted path)
 ddx traces list --service web --from 1h
 ddx traces waterfall TRACE_ID                                         # full span tree, indented on TTY
 ddx traces waterfall TRACE_ID --json                                  # nested {span, children} tree
 ddx traces waterfall TRACE_ID --limit 20                              # cap rendered spans, truncation noted on stderr (not with -q)
 ```
 
-`waterfall` fetches every span in the trace and reconstructs the parent/child tree client-side (native now — no longer requires the Datadog MCP server).
+`waterfall` fetches the trace in one call and reconstructs the parent/child tree client-side (native now — no longer requires the Datadog MCP server). Datadog can leave out spans of a very large trace without saying so: compare with `traces get --service-entry-only`, which counts the spans indexed in the last 48 hours.
 
 ### `apm` — Service Stats
 
@@ -435,6 +440,8 @@ ddx notebooks edit 12345 --cells '[...]' --append   # keeps existing cells
 ddx notebooks edit 12345 --cells '[...]' --yes      # REPLACES all cells (needs --yes)
 ddx notebooks delete 12345 --yes
 ```
+
+Cells of `create` are `{"type","data","title"}`: `markdown` (text, no title), `metric` (a metric query) and `logs` (a log search, graphed as a count). Another type or key exits 3. `edit` takes cells in the format of the API, reads the notebook first and keeps its name, time, status, metadata and template variables. Tags and dropdown templates are not in the update schema of the API: if they are gone after the change, a warning prints the values they had.
 
 ### `hosts` — Infrastructure
 
