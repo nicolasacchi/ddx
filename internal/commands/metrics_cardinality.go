@@ -288,6 +288,9 @@ Examples:
 			return err
 		}
 
+		if err := refuseBlankLists(cmd, "tags"); err != nil {
+			return err
+		}
 		if dryRun() {
 			emitf(cmd.OutOrStdout(), "--dry-run: would set tag configuration for metric %q (metric_type=%s, tags=%v), no changes made\n", metric, cardinalityTagsSetMetricType, tags)
 			return nil
@@ -466,6 +469,9 @@ Example:
 		name := cardinalityRuleCreateName
 		metricNameMatches := splitComma(cardinalityRuleCreateMetricMatches)
 
+		if err := refuseBlankLists(cmd, "metric-name-matches", "ignored-metric-name-matches", "tags"); err != nil {
+			return err
+		}
 		if dryRun() {
 			emitf(cmd.OutOrStdout(), "--dry-run: would create tag indexing rule %q (metric_name_matches=%v), no changes made\n", name, metricNameMatches)
 			return nil
@@ -513,6 +519,9 @@ rule returns 409 — use "tag-rules reorder" for atomic re-sequencing.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		id := args[0]
 
+		if err := refuseBlankLists(cmd, "metric-name-matches", "ignored-metric-name-matches", "tags"); err != nil {
+			return err
+		}
 		if dryRun() {
 			emitf(cmd.OutOrStdout(), "--dry-run: would update tag indexing rule %s, no changes made\n", id)
 			return nil

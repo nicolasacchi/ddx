@@ -147,10 +147,12 @@ Accepted spellings: `slo` for `slos`, `feature-flags` for `flags`, `metrics sear
 | 0 | Success |
 | 1 | API or network error |
 | 2 | Authentication error (401/403) |
-| 3 | Validation (400, 409, 422, or arguments ddx knows the API rejects: flags such as `--extra-fields`, a `--limit` too high for several `--group-by` fields) |
+| 3 | Validation (400, 409, 422, a blank selector in a write command, or arguments ddx knows the API rejects: flags such as `--extra-fields`, a `--limit` too high for several `--group-by` fields) |
 | 4 | Not found (404) |
 | 5 | Rate limited (429) |
 | 6 | Write refused, confirmation required (re-run with `--yes`) |
+
+**Blank values.** In a write command a flag that selects what is affected exits 3 when it is given but blank, or has a blank element. For `downtimes create --monitor-tags "$TAGS"`, `--end`, and `--query` of log and RUM metrics, archives, destinations and retention filters, the API would read a blank value as "everything" or "for ever": leave the flag out to mean that. The tag lists of `metrics tags set` and `metrics tag-rules` cannot be set to empty with ddx. A blank `--project` or `--site` exits 3 in every command.
 
 ## Commands
 
@@ -317,7 +319,7 @@ ddx pa timeseries --query "@type:view" --compute "cardinality(@session.id)" --in
 ```bash
 ddx traces search --query "service:web status:error" --from 1h
 ddx traces search --query "service:web" --from 15m --custom-attrs "http.*,peer.hostname"   # keep only matching attributes.custom paths
-ddx traces get TRACE_ID                                              # the 200 newest spans, with a warning when there may be more
+ddx traces get TRACE_ID                                              # the 200 newest spans, with a warning when there may be more and a note when none is indexed
 ddx traces get TRACE_ID --service-entry-only                         # services and their number of indexed spans, counted by Datadog
 ddx traces get TRACE_ID --include-path service:web                   # spans with this value, among the 20,000 newest
 ddx traces get TRACE_ID --include-path @http.method:GET              # the same for a custom attribute (dotted path)
@@ -471,7 +473,7 @@ ddx downtimes create --scope "env:prod" --monitor-tags "service:checkout" --mess
 ddx downtimes create --scope "env:staging" --monitor-id 123 --start now --end 2h --yes
 ```
 
-`create` schedules a **one-time** downtime only (no recurrence modeling). Omit `--start`/`--end` for a downtime that starts immediately and never ends. Bare durations in `--start`/`--end` are **future-anchored** (`--end 2h` = two hours from now, unlike the lookback semantics of `--from`), and `--end` must be after `--start` (validated before sending).
+`create` schedules a **one-time** downtime only (no recurrence modeling). Omit `--start`/`--end` for a downtime that starts immediately and never ends. Bare durations in `--start`/`--end` are **future-anchored** (`--end 2h` = two hours from now, unlike the lookback semantics of `--from`), and `--end` must be after `--start` (validated before sending). `--dry-run` and the confirmation text say which monitors are muted and until when.
 
 ### `synthetics` — Synthetic Tests
 

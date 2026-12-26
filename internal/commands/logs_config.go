@@ -158,6 +158,9 @@ Examples:
 		if err != nil {
 			return err
 		}
+		if err := refuseBlankFlags(cmd, "query"); err != nil {
+			return err
+		}
 		if dryRun() {
 			emitf(cmd.OutOrStdout(), "--dry-run: would create log-based metric %q, no changes made\n", rumlogsLMName)
 			return nil
@@ -314,6 +317,9 @@ Examples:
 		if err != nil {
 			return err
 		}
+		if err := refuseBlankFlags(cmd, "query"); err != nil {
+			return err
+		}
 		if dryRun() {
 			emitf(cmd.OutOrStdout(), "--dry-run: would create logs archive %q, no changes made\n", rumlogsArchName)
 			return nil
@@ -362,6 +368,9 @@ the tags.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {
+			return err
+		}
+		if err := refuseBlankFlags(cmd, "query"); err != nil {
 			return err
 		}
 		if dryRun() {
@@ -570,6 +579,9 @@ Examples:
 		if err != nil {
 			return err
 		}
+		if err := refuseBlankFlags(cmd, "query", "forward-tags-restriction-list", "forward-tags-restriction-list-type"); err != nil {
+			return err
+		}
 		if dryRun() {
 			emitf(cmd.OutOrStdout(), "--dry-run: would create logs custom destination %q, no changes made\n", rumlogsDestName)
 			return nil
@@ -613,6 +625,9 @@ var rumlogsDestinationsUpdateCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {
+			return err
+		}
+		if err := refuseBlankFlags(cmd, "query", "forward-tags-restriction-list", "forward-tags-restriction-list-type"); err != nil {
 			return err
 		}
 		if dryRun() {
