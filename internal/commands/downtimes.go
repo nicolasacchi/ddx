@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -128,6 +129,12 @@ Examples:
 			return err
 		}
 
+		if err := refuseBlankFlags(cmd, "scope", "start", "end"); err != nil {
+			return err
+		}
+		if err := refuseBlankLists(cmd, "monitor-tags"); err != nil {
+			return err
+		}
 		startTS, err := irFormatDowntimeBoundary(irDowntimeStart)
 		if err != nil {
 			return fmt.Errorf("--start: %w", err)
@@ -145,11 +152,12 @@ Examples:
 			return err
 		}
 
+		what := irDescribeDowntime(irDowntimeScope, body, startTS, endTS)
 		if dryRun() {
-			emitf(cmd.OutOrStdout(), "--dry-run: would create downtime (scope=%q), no changes made\n", irDowntimeScope)
+			emitf(cmd.OutOrStdout(), "--dry-run: would create %s, no changes made\n", what)
 			return nil
 		}
-		if err := requireConfirm(fmt.Sprintf("creating downtime (scope=%q)", irDowntimeScope)); err != nil {
+		if err := requireConfirm("creating " + what); err != nil {
 			return err
 		}
 
@@ -171,6 +179,28 @@ Examples:
 
 		return printData("", data)
 	},
+}
+
+// irDescribeDowntime says what the downtime in body mutes and for how long, for
+// the --dry-run line and the confirmation.
+func irDescribeDowntime(scope string, body map[string]any, startTS, endTS string) string {
+	identifier := body["data"].(map[string]any)["attributes"].(map[string]any)["monitor_identifier"].(map[string]any)
+	monitors := fmt.Sprintf("monitor %v", identifier["monitor_id"])
+	if tags, ok := identifier["monitor_tags"].([]string); ok {
+		monitors = "monitors with tags " + strings.Join(tags, ",")
+		if slices.Equal(tags, []string{"*"}) {
+			monitors = "ALL monitors in scope"
+		}
+	}
+	if startTS == "" {
+		startTS = "now"
+	}
+	if endTS == "" {
+		endTS = "never ends"
+	} else {
+		endTS = "until " + endTS
+	}
+	return fmt.Sprintf("downtime (scope=%q, %s, from %s, %s)", scope, monitors, startTS, endTS)
 }
 
 // irFormatDowntimeBoundary converts a timeparse-form flag value (empty,

@@ -106,7 +106,11 @@ func Execute() error {
 // testBaseURL sends every command to a test server.
 var testBaseURL string
 
-func getClient(_ *cobra.Command) (*client.Client, error) {
+func getClient(cmd *cobra.Command) (*client.Client, error) {
+	// A blank one would fall back to another organization's keys or site.
+	if err := refuseBlankFlags(cmd, "project", "site"); err != nil {
+		return nil, err
+	}
 	creds, err := config.LoadCredentials(apiKeyFlag, appKeyFlag, siteFlag, projectFlag)
 	if err != nil {
 		return nil, err

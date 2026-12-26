@@ -334,6 +334,8 @@ ddx incidents resolve 45 --root-cause "Backfill drained; self-healed" --yes
 - `on-call page`
 - `notebooks edit` **without `--append`** (replaces every cell; `--append` stays ungated)
 
+**Blank selectors** (`refuseBlankFlags`, `refuseBlankLists` in `internal/commands/emit.go`): a write command names there every flag whose blank value widens the effect (`--query`, `--monitor-tags`, `--start`/`--end`, tag and metric-name lists); given but blank, or with a blank list element, it exits 3 before `--dry-run` and the confirmation. `getClient` does the same for `--project` and `--site`. `logs archives update --rehydration-tags ""` is the one documented way to clear a list. A new write flag of this kind goes in `TestWritesRefuseBlankSelectors`.
+
 Recovery ops (`monitors unmute`, `notebooks create`, `notebooks edit --append`) are ungated but still honour `--dry-run`. Automation must pass `--yes` explicitly. Same `DD_APP_KEY` is used for reads and writes.
 
 **`--dry-run` chokepoint**: `getClient` calls `client.SetDryRun(os.Stdout)` when `--dry-run` is set; the client then prints method/URL/body of any state-changing request and returns `client.ErrDryRun` (swallowed by `commands.Execute` → exit 0) instead of sending it. "State-changing" = PUT/PATCH/DELETE and any `c.Post`; reads (GET and `c.PostRead`) keep working. The per-verb dry-run messages above are unchanged (they return before reaching the client). The gate runs before the `--verbose` trace, so under `--dry-run -v` the `> METHOD url` lines list only requests that actually went out (`TestDryRunVerboseTracesOnlySentRequests`). `TestDryRunSendsNoStateChangingRequest` walks the whole cobra tree with a fake transport and fails if a write is sent; its fake answers `{"data":[]}`, which stops `notebooks edit --append` at the parse, so `TestDryRunNotebooksEditAppendSendsNoPut` serves a real notebook and checks the merged PUT is described, not sent. ddx v0.3.1 and earlier had no chokepoint: `notebooks edit --dry-run` sent the PUT.
@@ -705,6 +707,8 @@ ddx downtimes create --scope "env:staging" --monitor-id 123 --start now --end 2h
 | `--start` | `now`, RFC3339, epoch, or a bare duration (**future-anchored**: `1h` = one hour from now); omitted = starts immediately |
 | `--end` | Same forms (`2h` = two hours from now); must be after `--start` (validated client-side); omitted = never ends |
 | `--message` | Message included with downtime notifications |
+
+A blank `--monitor-tags`, `--start` or `--end` exits 3. The `--dry-run` line and the confirmation text say which monitors are muted (`ALL monitors in scope`) and until when (`never ends`).
 
 Only **one-time** schedules are supported — no recurrence modeling. Write-gated.
 

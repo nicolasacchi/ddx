@@ -244,8 +244,10 @@ Examples:
 		to, _ := parseTimeValue("now")
 
 		var spans json.RawMessage
+		noSpans := false // nothing was read, not even a span that was filtered out
 		if traceServiceEntry && traceIncludePath == "" {
 			spans, err = traceServiceCounts(cmd, c, args[0], from, to)
+			noSpans = string(spans) == "[]"
 		} else {
 			pageSize, pages := traceGetSpans, 1
 			if traceIncludePath != "" {
@@ -256,6 +258,7 @@ Examples:
 			if err != nil {
 				return err
 			}
+			noSpans = string(spans) == "[]"
 			if more {
 				warnPartialTrace(cmd, pageSize*pages)
 			}
@@ -287,7 +290,13 @@ Examples:
 			emitln(cmd.ErrOrStderr(), "Explorer:", explorerURL)
 		}
 
-		if !quietFlag {
+		if noSpans && !quietFlag {
+			note := "note: no span of this trace is indexed in the last 48 hours"
+			if !traceServiceEntry || traceIncludePath != "" { // else the trace endpoint was read too
+				note += "; `ddx traces waterfall " + args[0] + "` also reads spans that are not indexed"
+			}
+			emitln(cmd.ErrOrStderr(), note)
+		} else if !quietFlag {
 			emitf(cmd.ErrOrStderr(), "tip: for a hierarchical span tree, use `ddx traces waterfall %s`\n", args[0])
 		}
 

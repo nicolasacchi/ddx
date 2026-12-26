@@ -3,6 +3,8 @@ package commands
 import (
 	"fmt"
 	"io"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -58,6 +60,40 @@ func aliasFlag(cmd *cobra.Command, alias, name string) {
 		}
 		return pflag.NormalizedName(n)
 	})
+}
+
+// refuseBlankFlags fails when one of the named flags was given a blank value, or
+// a list flag with a blank element: "" here means "no filter" to the API or to
+// ddx, so an unset shell variable would make a write cover more than was asked.
+func refuseBlankFlags(cmd *cobra.Command, names ...string) error {
+	for _, name := range names {
+		f := cmd.Flag(name)
+		if !f.Changed {
+			continue
+		}
+		values := []string{f.Value.String()}
+		if list, ok := f.Value.(pflag.SliceValue); ok {
+			values = list.GetSlice()
+		}
+		if len(values) == 0 || slices.ContainsFunc(values, func(v string) bool { return strings.TrimSpace(v) == "" }) {
+			return validationError("--"+name+" has a blank value", "is a shell variable unset? Give a value or leave the flag out")
+		}
+	}
+	return nil
+}
+
+// refuseBlankLists is refuseBlankFlags for string flags that hold a comma list.
+func refuseBlankLists(cmd *cobra.Command, names ...string) error {
+	if err := refuseBlankFlags(cmd, names...); err != nil {
+		return err
+	}
+	for _, name := range names {
+		f := cmd.Flag(name)
+		if f.Changed && len(splitComma(f.Value.String())) != strings.Count(f.Value.String(), ",")+1 {
+			return validationError("--"+name+" has a blank element", "is a shell variable unset? Remove the extra comma")
+		}
+	}
+	return nil
 }
 
 // removedFlag keeps a flag that never had an effect out of --help and makes

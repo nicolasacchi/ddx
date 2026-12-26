@@ -334,6 +334,9 @@ var rumRFCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if err := refuseBlankFlags(cmd, "query"); err != nil {
+			return err
+		}
 		if dryRun() {
 			emitf(cmd.OutOrStdout(), "--dry-run: would create retention filter %q (event_type=%s) for app %s, no changes made\n", rumlogsRFName, rumlogsRFEventType, rumlogsRFApp)
 			return nil
@@ -371,6 +374,9 @@ var rumRFUpdateCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {
+			return err
+		}
+		if err := refuseBlankFlags(cmd, "query"); err != nil {
 			return err
 		}
 		if dryRun() {
@@ -542,6 +548,9 @@ Examples:
 		}
 		c, err := getClient(cmd)
 		if err != nil {
+			return err
+		}
+		if err := refuseBlankFlags(cmd, "query"); err != nil {
 			return err
 		}
 		if dryRun() {
